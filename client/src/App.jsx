@@ -3,7 +3,7 @@ import MapView from './molecules/MapView'
 function App() {
 
   return (
-    <MapView></MapView>
+    <MapView />
   )
 }
 

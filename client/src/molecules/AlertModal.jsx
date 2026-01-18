@@ -50,7 +50,7 @@ export default function AlertModal({ isOpen, onClose, title, message }) {
         <div className="px-6 pb-6">
           <button
             onClick={onClose}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-4 rounded-xl transition-colors duration-200 active:bg-blue-800"
+            className="w-full bg-[#4F46E5] font-inter font-medium text-base px-7 py-4 rounded-xl text-white"
           >
             OK
           </button>
