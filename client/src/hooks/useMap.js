@@ -17,7 +17,7 @@ export const useMap = () => {
     if (!mapContainerRef.current || mapRef.current) return;
 
     const initializeMap = async () => {
-      const center = await getInitialCenter([75.828773, 11.255396]);
+      const center = await getInitialCenter([75.7842895286332, 11.249374725885966]);
       
       if (!mapContainerRef.current || mapRef.current) return;
 

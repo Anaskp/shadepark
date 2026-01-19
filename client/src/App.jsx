@@ -1,10 +1,9 @@
 import MapView from './molecules/MapView'
 
-function App() {
-
+const App = () => {
   return (
     <MapView />
-  )
-}
+  );
+};
 
-export default App
+export default App;

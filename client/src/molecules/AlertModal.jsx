@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 
-export default function AlertModal({ isOpen, onClose, title, message }) {
+const AlertModal = ({ isOpen, onClose, title, message }) => {
   useEffect(() => {
     if (!isOpen) return;
 
@@ -58,5 +58,7 @@ export default function AlertModal({ isOpen, onClose, title, message }) {
       </div>
     </div>
   );
-}
+};
+
+export default AlertModal;
 

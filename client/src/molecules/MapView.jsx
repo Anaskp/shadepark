@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { Loader2 } from "lucide-react";
 import AlertModal from "./AlertModal";
 import DrawingNavigationBar from "./DrawingNavigationBar";
+import TimeSelectionSheet from "./TimeSelectionSheet";
 import CurrentLocationButton from "../atoms/CurrentLocationButton";
 import SelectParkingAreaButton from "../atoms/SelectParkingAreaButton";
 import DrawingHintButton from "../atoms/DrawingHintButton";
@@ -9,7 +11,7 @@ import { useMap } from "../hooks/useMap";
 import { useGeolocation } from "../hooks/useGeolocation";
 import { useParkingSelection } from "../hooks/useParkingSelection";
 
-export default function MapView() {
+const MapView = () => {
   const [modal, setModal] = useState({
     isOpen: false,
     title: "",
@@ -18,7 +20,29 @@ export default function MapView() {
 
   const { mapRef, markerRef, mapContainerRef } = useMap();
   const { isLocating, handleGetCurrentLocation } = useGeolocation(mapRef, markerRef);
-  const { isSetParking, handleSetParking, handleCancel, handleDone, handleRemoveLastPoint, isPolygonClosed, polygonPoints } = useParkingSelection(mapRef);
+  const { 
+    isSetParking, 
+    handleSetParking, 
+    handleCancel, 
+    handleDone, 
+    handleRemoveLastPoint,
+    handleBackToDrawing,
+    isPolygonClosed, 
+    polygonPoints, 
+    isLoading,
+    showTimeSelection,
+    setShowTimeSelection,
+    pendingPolygon,
+    fetchBuildings
+  } = useParkingSelection(mapRef);
+
+  const handleTimeConfirm = ({ fromTime, toTime }) => {
+    setShowTimeSelection(false);
+    
+    if (pendingPolygon) {
+      fetchBuildings(pendingPolygon, { fromTime, toTime }, setModal);
+    }
+  };
 
   return (
     <div className="relative">
@@ -34,16 +58,17 @@ export default function MapView() {
         title={modal.title}
         message={modal.message}
       />
-      {isSetParking && (
+      {(isSetParking || isLoading) && (
         <>
           <DrawingNavigationBar 
             onCancel={handleCancel} 
-            onDone={handleDone}
+            onDone={() => handleDone(setModal)}
             onUndo={handleRemoveLastPoint}
             isPolygonClosed={isPolygonClosed}
             pointCount={polygonPoints.length}
+            isLoading={isLoading}
           />
-          <DrawingHintButton />
+          {!isLoading && <DrawingHintButton />}
         </>
       )}
       {!isSetParking && (
@@ -52,6 +77,25 @@ export default function MapView() {
           <SelectParkingAreaButton handleSetParking={() =>  handleSetParking(setModal) } />
         </>
       )}
+      
+      {/* Time Selection Sheet */}
+      <TimeSelectionSheet
+        isOpen={showTimeSelection}
+        onConfirm={handleTimeConfirm}
+        onCancel={handleBackToDrawing}
+      />
+      
+      {/* Full-screen loading overlay */}
+      {isLoading && (
+        <div className="absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center">
+          <div className="bg-white rounded-lg shadow-xl p-8 flex flex-col items-center gap-4">
+            <Loader2 size={48} className="animate-spin text-[#4F46E5]" />
+            <p className="text-gray-700 font-inter font-medium text-lg">Loading buildings...</p>
+          </div>
+        </div>
+      )}
     </div>
   );
-}
+};
+
+export default MapView;
