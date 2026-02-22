@@ -2,6 +2,10 @@
  * Utility functions for polygon operations
  */
 
+import polygonClipping from 'polygon-clipping';
+
+const { union } = polygonClipping;
+
 /**
  * Check if two points are near each other on the map
  * @param {Array<number>} point1 - [lng, lat] coordinates
@@ -67,3 +71,185 @@ export const extractPointsFromPolygon = (polygon) => {
   return coordinates;
 };
 
+/**
+ * Normalize a ring by removing duplicate closing point if it exists
+ * @param {Array<Array<number>>} ring - Array of [lng, lat] coordinates
+ * @returns {Array<Array<number>>} - Normalized ring without duplicate closing point
+ */
+export const normalizeRing = (ring) => {
+  if (ring.length === 0) return ring;
+  
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  
+  // Remove closing point if it's a duplicate of the first point
+  if (first[0] === last[0] && first[1] === last[1]) {
+    return ring.slice(0, -1);
+  }
+  
+  return ring;
+};
+
+/**
+ * Validate that two rings have equal vertex count
+ * @param {Array<Array<number>>} ring1 - First ring
+ * @param {Array<Array<number>>} ring2 - Second ring
+ * @throws {Error} If vertex counts don't match
+ */
+const validateEqualVertexCount = (ring1, ring2) => {
+  if (ring1.length !== ring2.length) {
+    throw new Error(
+      `Vertex count mismatch: building ring has ${ring1.length} vertices, ` +
+      `shadow ring has ${ring2.length} vertices`
+    );
+  }
+  
+  if (ring1.length < 3) {
+    throw new Error('Rings must have at least 3 vertices');
+  }
+};
+
+/**
+ * Build a quad polygon for an edge connecting building to shadow
+ * @param {Array<number>} b1 - First building vertex [lng, lat]
+ * @param {Array<number>} b2 - Second building vertex [lng, lat]
+ * @param {Array<number>} s2 - Second shadow vertex [lng, lat]
+ * @param {Array<number>} s1 - First shadow vertex [lng, lat]
+ * @returns {Array<Array<Array<number>>>} - Quad polygon in polygon-clipping format
+ */
+const buildQuad = (b1, b2, s2, s1) => {
+  return [[b1, b2, s2, s1, b1]]; // Close the quad
+};
+
+/**
+ * Compute the swept polygon between a building ring and its translated shadow ring
+ * Returns the full area covered (building + shadow + side faces) as a MultiPolygon
+ * @param {Array<Array<number>>} buildingRing - Building ring coordinates [lng, lat]
+ * @param {Array<Array<number>>} shadowRing - Shadow ring coordinates [lng, lat]
+ * @returns {Array<Array<Array<Array<number>>>>} - MultiPolygon in polygon-clipping format
+ */
+export const sweptMultiPolygon = (buildingRing, shadowRing) => {
+  // Normalize rings (remove duplicate closing point if exists)
+  const normalizedBuilding = normalizeRing(buildingRing);
+  const normalizedShadow = normalizeRing(shadowRing);
+  
+  validateEqualVertexCount(normalizedBuilding, normalizedShadow);
+  
+  const numVertices = normalizedBuilding.length;
+  
+  // Build quads for each edge
+  const quads = [];
+  for (let i = 0; i < numVertices; i++) {
+    const nextIndex = (i + 1) % numVertices;
+    const quad = buildQuad(
+      normalizedBuilding[i],
+      normalizedBuilding[nextIndex],
+      normalizedShadow[nextIndex],
+      normalizedShadow[i]
+    );
+    quads.push(quad);
+  }
+  
+  const buildingPolygon = [[...normalizedBuilding, normalizedBuilding[0]]];
+  const shadowPolygon = [[...normalizedShadow, normalizedShadow[0]]];
+  
+  // Union: building + shadow + all quads
+  const allPolygons = [buildingPolygon, shadowPolygon, ...quads];
+  
+  // Union all polygons together
+  let result = allPolygons[0];
+  for (let i = 1; i < allPolygons.length; i++) {
+    result = union(result, allPolygons[i]);
+  }
+  
+  return result;
+};
+
+/**
+ * Compute the swept polygon and return only the largest outer boundary ring
+ * @param {Array<Array<number>>} buildingRing - Building ring coordinates [lng, lat]
+ * @param {Array<Array<number>>} shadowRing - Shadow ring coordinates [lng, lat]
+ * @returns {Array<Array<number>>} - Largest outer boundary ring [lng, lat] coordinates (closed)
+ */
+export const sweptOuterRing = (buildingRing, shadowRing) => {
+  const multiPolygon = sweptMultiPolygon(buildingRing, shadowRing);
+  
+  if (multiPolygon.length === 0) {
+    throw new Error('Swept polygon computation resulted in empty geometry');
+  }
+  
+  let largestRing = null;
+  let largestArea = 0;
+  
+  for (const polygon of multiPolygon) {
+    if (polygon.length > 0) {
+      const outerRing = polygon[0];
+      
+      // Calculate approximate area using shoelace formula
+      let area = 0;
+      for (let i = 0; i < outerRing.length - 1; i++) {
+        area += outerRing[i][0] * outerRing[i + 1][1];
+        area -= outerRing[i + 1][0] * outerRing[i][1];
+      }
+      area = Math.abs(area) / 2;
+      
+      if (area > largestArea) {
+        largestArea = area;
+        largestRing = outerRing;
+      }
+    }
+  }
+  
+  if (!largestRing) {
+    throw new Error('No valid outer ring found in swept polygon');
+  }
+  
+  // Ensure the ring is closed (first point equals last point)
+  const normalized = normalizeRing(largestRing);
+  return [...normalized, normalized[0]];
+};
+
+/**
+ * Compute swept polygons for all buildings and their corresponding shadows
+ * @param {Object} buildings - Object mapping building IDs to their coordinate data
+ *                          Format: buildings[id][0][0] = array of [lng, lat] coordinates
+ * @param {Object} shadows - Object mapping shadow IDs to their coordinate data
+ *                         Format: shadows[id][0][0] = array of [lng, lat] coordinates
+ * @returns {Object} - Object mapping building IDs to swept polygon results
+ *                     Each result contains:
+ *                     - multiPolygon: Full MultiPolygon geometry
+ *                     - outerRing: Largest outer boundary ring
+ */
+export const computeAllSwept = (buildings, shadows) => {
+  const results = {};
+  
+  // Loop through all building IDs
+  for (const id in buildings) {
+    if (!buildings[id] || !buildings[id][0] || !buildings[id][0][0]) {
+      console.warn(`Skipping building ${id}: invalid building data`);
+      continue;
+    }
+    
+    if (!shadows[id] || !shadows[id][0] || !shadows[id][0][0]) {
+      console.warn(`Skipping building ${id}: no corresponding shadow found`);
+      continue;
+    }
+    
+    try {
+      const buildingRing = buildings[id][0][0];
+      const shadowRing = shadows[id][0][0];
+      
+      const multiPolygon = sweptMultiPolygon(buildingRing, shadowRing);
+      const outerRing = sweptOuterRing(buildingRing, shadowRing);
+      
+      results[id] = {
+        multiPolygon,
+        outerRing,
+      };
+    } catch (error) {
+      console.error(`Error computing swept polygon for building ${id}:`, error);
+    }
+  }
+  
+  return results;
+};

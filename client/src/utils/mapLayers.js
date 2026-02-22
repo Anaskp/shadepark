@@ -2,7 +2,11 @@
  * Utility functions for managing map layers (polygons, buildings, etc.)
  */
 
-import { createShadowPolygons, createShadowConnectionFaces } from './shadowUtils';
+import { createShadowPolygons } from './shadowUtils';
+import { sweptOuterRing, normalizeRing } from './polygonUtils';
+import polygonClipping from 'polygon-clipping';
+
+const { difference } = polygonClipping;
 
 /**
  * Remove all polygon-related layers and sources from the map
@@ -30,8 +34,8 @@ export const removePolygonLayers = (map) => {
  * @param {Object} map - MapLibre map instance
  */
 export const removeBuildingsLayers = (map) => {
-  const layers = ["buildings-fill", "buildings-outline", "shadows-fill", "shadow-connections-fill"];
-  const sources = ["buildings", "shadows", "shadow-connections-fill"];
+  const layers = ["buildings-fill", "buildings-outline", "shadows-fill", "shadows-outline", "shadow-connections-fill", "swept-areas-fill"];
+  const sources = ["buildings", "shadows", "shadow-connections-fill", "swept-areas"];
 
   layers.forEach((layerId) => {
     if (map.getLayer(layerId)) {
@@ -111,42 +115,133 @@ export const displayBuildingsOnMap = (map, buildings, parkingPolygon = null) => 
     });
   }
 
-  // Add fill layer for buildings (only if debug query parameter is present)
+  // Add fill and outline layers for buildings (only if debug query parameter is present)
   const search = typeof globalThis !== 'undefined' && globalThis.location ? globalThis.location.search : '';
   const urlParams = new URLSearchParams(search);
   const isDebug = urlParams.has('debug');
   
-  if (isDebug && !map.getLayer("buildings-fill")) {
-    map.addLayer({
-      id: "buildings-fill",
-      type: "fill",
-      source: "buildings",
-      paint: {
-        "fill-color": "#EF4444",
-        "fill-opacity": 0.4,
-      },
-    });
-  } else if (!isDebug && map.getLayer("buildings-fill")) {
-    // Remove the layer if debug is not present
-    map.removeLayer("buildings-fill");
-  }
-
-  // Add outline layer for buildings
-  if (!map.getLayer("buildings-outline")) {
-    map.addLayer({
-      id: "buildings-outline",
-      type: "line",
-      source: "buildings",
-      paint: {
-        "line-color": "#DC2626",
-        "line-width": 2,
-      },
-    });
+  if (isDebug) {
+    // Add fill layer
+    if (!map.getLayer("buildings-fill")) {
+      map.addLayer({
+        id: "buildings-fill",
+        type: "fill",
+        source: "buildings",
+        paint: {
+          "fill-color": "#EF4444",
+          "fill-opacity": 0.4,
+        },
+      });
+    }
+    
+    // Add outline layer
+    if (!map.getLayer("buildings-outline")) {
+      map.addLayer({
+        id: "buildings-outline",
+        type: "line",
+        source: "buildings",
+        paint: {
+          "line-color": "#DC2626",
+          "line-width": 2,
+        },
+      });
+    }
+  } else {
+    if (map.getLayer("buildings-fill")) {
+      map.removeLayer("buildings-fill");
+    }
+    if (map.getLayer("buildings-outline")) {
+      map.removeLayer("buildings-outline");
+    }
   }
 
   // Display shadows if parking polygon is provided
   if (parkingPolygon) {
     displayShadowsOnMap(map, buildings, parkingPolygon);
+  }
+};
+
+/**
+ * Compute swept area features (swept area minus building) for a building and its shadow
+ * @param {Object} building - Building object with geometry
+ * @param {Object} shadowGeometry - Shadow polygon geometry
+ * @param {number} index - Building index
+ * @returns {Object|null} - Object with features and coordinates, or null if invalid
+ */
+const computeSweptAreaFeatures = (building, shadowGeometry, index) => {
+  if (!building?.geometry?.coordinates?.[0] || !shadowGeometry?.coordinates?.[0]) {
+    return null;
+  }
+
+  try {
+    // Extract the outer ring (first ring) from the polygon
+    const buildingRing = building.geometry.coordinates[0];
+    const shadowRing = shadowGeometry.coordinates[0];
+    
+    const normalizedBuilding = normalizeRing(buildingRing);
+    const normalizedShadow = normalizeRing(shadowRing);
+    
+    // Skip if rings don't have enough vertices
+    if (normalizedBuilding.length < 3) {
+      console.warn(`Skipping building ${index}: building ring has only ${normalizedBuilding.length} vertices (need at least 3)`);
+      return null;
+    }
+    
+    if (normalizedShadow.length < 3) {
+      console.warn(`Skipping building ${index}: shadow ring has only ${normalizedShadow.length} vertices (need at least 3)`);
+      return null;
+    }
+    
+    if (normalizedBuilding.length !== normalizedShadow.length) {
+      console.warn(`Skipping building ${index}: vertex count mismatch (building: ${normalizedBuilding.length}, shadow: ${normalizedShadow.length})`);
+      return null;
+    }
+    
+    const sweptRing = sweptOuterRing(buildingRing, shadowRing);
+    
+    if (!sweptRing || sweptRing.length < 3) {
+      console.warn(`Skipping building ${index}: swept ring computation resulted in invalid geometry`);
+      return null;
+    }
+    
+    const buildingPolygonForDiff = [[...normalizedBuilding, normalizedBuilding[0]]];
+    
+    const normalizedSwept = normalizeRing(sweptRing);
+    const sweptPolygonForDiff = [[...normalizedSwept, normalizedSwept[0]]];
+    
+    // Compute: swept area - building = new area to fill
+    const newAreaMultiPolygon = difference(sweptPolygonForDiff, buildingPolygonForDiff);
+    
+    const features = [];
+    const coordinates = [];
+    
+    if (newAreaMultiPolygon && newAreaMultiPolygon.length > 0) {
+      for (const polygon of newAreaMultiPolygon) {
+        if (polygon && polygon.length > 0) {
+          const outerRing = polygon[0];
+          if (outerRing && outerRing.length >= 3) {
+            coordinates.push(outerRing);
+            
+            features.push({
+              type: "Feature",
+              properties: {
+                id: `swept-area-${index}-${features.length}`,
+                buildingId: building.id,
+              },
+              geometry: {
+                type: "Polygon",
+                coordinates: [outerRing],
+              },
+            });
+          }
+        }
+      }
+    }
+    
+    return { features, coordinates };
+  } catch (error) {
+    console.warn(`Error computing swept area for building ${index}:`, error.message || error);
+    return null;
   }
 };
 
@@ -164,6 +259,26 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon) => {
     today.setHours(9, 0, 0, 0); // 9AM
     
     const shadowPolygons = createShadowPolygons(buildings, today, center.lat, center.lng);
+    
+    const buildingsCoords = {};
+    const shadowsCoords = {};
+    
+    buildings.forEach((building, index) => {
+      const buildingNum = index + 1;
+      if (building.geometry?.coordinates) {
+        buildingsCoords[buildingNum] = building.geometry.coordinates;
+      }
+    });
+    
+    shadowPolygons.forEach((shadowGeometry, index) => {
+      const shadowNum = index + 1;
+      if (shadowGeometry?.coordinates) {
+        shadowsCoords[shadowNum] = shadowGeometry.coordinates;
+      }
+    });
+    
+    console.log('Buildings coordinates:', buildingsCoords);
+    console.log('Shadows coordinates:', shadowsCoords);
     
     if (shadowPolygons.length === 0) {
       return;
@@ -192,59 +307,60 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon) => {
       });
     }
 
-    // Add fill layer for shadows (below buildings)
-    if (!map.getLayer("shadows-fill")) {
-      // Insert before buildings-outline (which always exists) or buildings-fill (if debug is on)
-      const beforeId = map.getLayer("buildings-fill") ? "buildings-fill" : "buildings-outline";
-      map.addLayer({
-        id: "shadows-fill",
-        type: "fill",
-        source: "shadows",
-        paint: {
-          "fill-color": "#1F2937",
-          "fill-opacity": 0.3,
-        },
-      }, beforeId);
-    }
-
-    // Create and display filled connection faces between building and shadow
-    const connectionFaces = createShadowConnectionFaces(buildings, today, center.lat, center.lng);
+    // Compute and display swept areas (building + shadow + side faces)
+    const sweptAreaFeatures = [];
+    const sweptAreasCoords = {};
     
-    if (connectionFaces.length > 0) {
-      const connectionFaceFeatures = connectionFaces.map((faceGeometry, index) => ({
-        type: "Feature",
-        properties: {
-          id: `connection-face-${index}`,
-        },
-        geometry: faceGeometry,
-      }));
-
-      const connectionsFacesGeojson = {
+    for (let i = 0; i < buildings.length; i++) {
+      const building = buildings[i];
+      const shadowGeometry = shadowPolygons[i];
+      
+      const result = computeSweptAreaFeatures(building, shadowGeometry, i);
+      if (result) {
+        sweptAreaFeatures.push(...result.features);
+        const buildingNum = i + 1;
+        if (result.coordinates.length > 0) {
+          sweptAreasCoords[buildingNum] = result.coordinates;
+        }
+      }
+    }
+    
+    console.log('Swept areas coordinates:', sweptAreasCoords);
+    
+    if (sweptAreaFeatures.length > 0) {
+      const sweptAreasGeojson = {
         type: "FeatureCollection",
-        features: connectionFaceFeatures,
+        features: sweptAreaFeatures,
       };
-
-      // Add or update shadow connections fill source
-      if (map.getSource("shadow-connections-fill")) {
-        map.getSource("shadow-connections-fill").setData(connectionsFacesGeojson);
+      
+      // Add or update swept areas source
+      if (map.getSource("swept-areas")) {
+        map.getSource("swept-areas").setData(sweptAreasGeojson);
       } else {
-        map.addSource("shadow-connections-fill", {
+        map.addSource("swept-areas", {
           type: "geojson",
-          data: connectionsFacesGeojson,
+          data: sweptAreasGeojson,
         });
       }
-
-      // Add filled connection faces layer
-      if (!map.getLayer("shadow-connections-fill")) {
+      
+      // Add fill layer for swept areas (grey fill, same as shadow color)
+      if (!map.getLayer("swept-areas-fill")) {
+        let beforeId = null;
+        if (map.getLayer("buildings-outline")) {
+          beforeId = "buildings-outline";
+        } else if (map.getLayer("buildings-fill")) {
+          beforeId = "buildings-fill";
+        }
+        
         map.addLayer({
-          id: "shadow-connections-fill",
+          id: "swept-areas-fill",
           type: "fill",
-          source: "shadow-connections-fill",
+          source: "swept-areas",
           paint: {
-            "fill-color": "#1F2937", // Same as shadow fill
+            "fill-color": "#1F2937",
             "fill-opacity": 0.3,
           },
-        }, "shadows-fill"); // Insert after shadows fill
+        }, beforeId);
       }
     }
   } catch (error) {

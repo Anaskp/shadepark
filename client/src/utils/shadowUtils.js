@@ -3,6 +3,7 @@
  */
 
 import * as SunCalc from 'suncalc';
+import { normalizeRing } from './polygonUtils';
 
 /**
  * Get sun position for a specific date, time, and location
@@ -146,23 +147,6 @@ export const createShadowPolygons = (buildings, date, centerLat, centerLng) => {
     .filter(shadow => shadow !== null);
 };
 
-/**
- * Helper function to remove closing point from a ring if present
- * @param {Array<Array<number>>} ring - Array of coordinate pairs
- * @returns {Array<Array<number>>} - Ring without duplicate closing point
- */
-const removeClosingPoint = (ring) => {
-  if (ring.length === 0) return ring;
-  
-  const first = ring[0];
-  const last = ring[ring.length - 1];
-  
-  if (first[0] === last[0] && first[1] === last[1]) {
-    return ring.slice(0, -1);
-  }
-  
-  return ring;
-};
 
 /**
  * Create filled polygons connecting building vertices to shadow vertices
@@ -185,8 +169,8 @@ const createConnectionFaces = (building, shadowGeometry) => {
     const shadowRing = shadowRings[ringIndex];
 
     // Remove closing point if present
-    const buildingCoords = removeClosingPoint(buildingRing);
-    const shadowCoords = removeClosingPoint(shadowRing);
+    const buildingCoords = normalizeRing(buildingRing);
+    const shadowCoords = normalizeRing(shadowRing);
 
     // Create a filled polygon for each pair of adjacent vertices
     // This creates a quad connecting building vertices to shadow vertices
