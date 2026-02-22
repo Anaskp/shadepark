@@ -12,7 +12,7 @@ const getBuildingsService = async (parkingPolygon) => {
             geom::geography,
             ST_Buffer(
             ST_GeomFromGeoJSON($1)::geography,
-            50
+            10
             )
         )
         LIMIT 500;

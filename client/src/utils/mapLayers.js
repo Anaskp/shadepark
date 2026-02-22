@@ -2,6 +2,8 @@
  * Utility functions for managing map layers (polygons, buildings, etc.)
  */
 
+import { createShadowPolygons, createShadowConnectionFaces } from './shadowUtils';
+
 /**
  * Remove all polygon-related layers and sources from the map
  * @param {Object} map - MapLibre map instance
@@ -28,8 +30,8 @@ export const removePolygonLayers = (map) => {
  * @param {Object} map - MapLibre map instance
  */
 export const removeBuildingsLayers = (map) => {
-  const layers = ["buildings-fill", "buildings-outline"];
-  const sources = ["buildings"];
+  const layers = ["buildings-fill", "buildings-outline", "shadows-fill", "shadow-connections-fill"];
+  const sources = ["buildings", "shadows", "shadow-connections-fill"];
 
   layers.forEach((layerId) => {
     if (map.getLayer(layerId)) {
@@ -45,18 +47,47 @@ export const removeBuildingsLayers = (map) => {
 };
 
 /**
- * Display buildings on the map
+ * Calculate center point of a polygon
+ * @param {Object} polygon - GeoJSON Polygon geometry
+ * @returns {Object} - { lat: number, lng: number }
+ */
+const getPolygonCenter = (polygon) => {
+  if (!polygon?.coordinates?.[0]) {
+    return { lat: 0, lng: 0 };
+  }
+
+  const coords = polygon.coordinates[0];
+  let sumLat = 0;
+  let sumLng = 0;
+  let count = 0;
+
+  coords.forEach(coord => {
+    const [lng, lat] = coord;
+    sumLng += lng;
+    sumLat += lat;
+    count++;
+  });
+
+  return {
+    lat: sumLat / count,
+    lng: sumLng / count,
+  };
+};
+
+/**
+ * Display buildings and their shadows on the map
  * @param {Object} map - MapLibre map instance
  * @param {Array<Object>} buildings - Array of building objects with id, height, and geometry
+ * @param {Object} parkingPolygon - GeoJSON Polygon geometry for calculating sun position
  */
-export const displayBuildingsOnMap = (map, buildings) => {
+export const displayBuildingsOnMap = (map, buildings, parkingPolygon = null) => {
   removeBuildingsLayers(map);
 
   if (!buildings || buildings.length === 0) {
     return;
   }
 
-  const features = buildings.map((building) => ({
+  const buildingFeatures = buildings.map((building) => ({
     type: "Feature",
     properties: {
       id: building.id,
@@ -65,23 +96,27 @@ export const displayBuildingsOnMap = (map, buildings) => {
     geometry: building.geometry,
   }));
 
-  const geojson = {
+  const buildingsGeojson = {
     type: "FeatureCollection",
-    features: features,
+    features: buildingFeatures,
   };
 
   // Add or update buildings source
   if (map.getSource("buildings")) {
-    map.getSource("buildings").setData(geojson);
+    map.getSource("buildings").setData(buildingsGeojson);
   } else {
     map.addSource("buildings", {
       type: "geojson",
-      data: geojson,
+      data: buildingsGeojson,
     });
   }
 
-  // Add fill layer for buildings
-  if (!map.getLayer("buildings-fill")) {
+  // Add fill layer for buildings (only if debug query parameter is present)
+  const search = typeof globalThis !== 'undefined' && globalThis.location ? globalThis.location.search : '';
+  const urlParams = new URLSearchParams(search);
+  const isDebug = urlParams.has('debug');
+  
+  if (isDebug && !map.getLayer("buildings-fill")) {
     map.addLayer({
       id: "buildings-fill",
       type: "fill",
@@ -91,6 +126,9 @@ export const displayBuildingsOnMap = (map, buildings) => {
         "fill-opacity": 0.4,
       },
     });
+  } else if (!isDebug && map.getLayer("buildings-fill")) {
+    // Remove the layer if debug is not present
+    map.removeLayer("buildings-fill");
   }
 
   // Add outline layer for buildings
@@ -104,6 +142,113 @@ export const displayBuildingsOnMap = (map, buildings) => {
         "line-width": 2,
       },
     });
+  }
+
+  // Display shadows if parking polygon is provided
+  if (parkingPolygon) {
+    displayShadowsOnMap(map, buildings, parkingPolygon);
+  }
+};
+
+/**
+ * Display shadow polygons on the map
+ * @param {Object} map - MapLibre map instance
+ * @param {Array<Object>} buildings - Array of building objects
+ * @param {Object} parkingPolygon - GeoJSON Polygon geometry for calculating sun position
+ */
+const displayShadowsOnMap = (map, buildings, parkingPolygon) => {
+  try {
+    const center = getPolygonCenter(parkingPolygon);
+    
+    const today = new Date();
+    today.setHours(9, 0, 0, 0); // 9AM
+    
+    const shadowPolygons = createShadowPolygons(buildings, today, center.lat, center.lng);
+    
+    if (shadowPolygons.length === 0) {
+      return;
+    }
+
+    const shadowFeatures = shadowPolygons.map((shadowGeometry, index) => ({
+      type: "Feature",
+      properties: {
+        id: `shadow-${index}`,
+      },
+      geometry: shadowGeometry,
+    }));
+
+    const shadowsGeojson = {
+      type: "FeatureCollection",
+      features: shadowFeatures,
+    };
+
+    // Add or update shadows source
+    if (map.getSource("shadows")) {
+      map.getSource("shadows").setData(shadowsGeojson);
+    } else {
+      map.addSource("shadows", {
+        type: "geojson",
+        data: shadowsGeojson,
+      });
+    }
+
+    // Add fill layer for shadows (below buildings)
+    if (!map.getLayer("shadows-fill")) {
+      // Insert before buildings-outline (which always exists) or buildings-fill (if debug is on)
+      const beforeId = map.getLayer("buildings-fill") ? "buildings-fill" : "buildings-outline";
+      map.addLayer({
+        id: "shadows-fill",
+        type: "fill",
+        source: "shadows",
+        paint: {
+          "fill-color": "#1F2937",
+          "fill-opacity": 0.3,
+        },
+      }, beforeId);
+    }
+
+    // Create and display filled connection faces between building and shadow
+    const connectionFaces = createShadowConnectionFaces(buildings, today, center.lat, center.lng);
+    
+    if (connectionFaces.length > 0) {
+      const connectionFaceFeatures = connectionFaces.map((faceGeometry, index) => ({
+        type: "Feature",
+        properties: {
+          id: `connection-face-${index}`,
+        },
+        geometry: faceGeometry,
+      }));
+
+      const connectionsFacesGeojson = {
+        type: "FeatureCollection",
+        features: connectionFaceFeatures,
+      };
+
+      // Add or update shadow connections fill source
+      if (map.getSource("shadow-connections-fill")) {
+        map.getSource("shadow-connections-fill").setData(connectionsFacesGeojson);
+      } else {
+        map.addSource("shadow-connections-fill", {
+          type: "geojson",
+          data: connectionsFacesGeojson,
+        });
+      }
+
+      // Add filled connection faces layer
+      if (!map.getLayer("shadow-connections-fill")) {
+        map.addLayer({
+          id: "shadow-connections-fill",
+          type: "fill",
+          source: "shadow-connections-fill",
+          paint: {
+            "fill-color": "#1F2937", // Same as shadow fill
+            "fill-opacity": 0.3,
+          },
+        }, "shadows-fill"); // Insert after shadows fill
+      }
+    }
+  } catch (error) {
+    console.warn("Shadow visualization not available. Please install suncalc: npm install suncalc", error);
   }
 };
 

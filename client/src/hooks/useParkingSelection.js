@@ -143,7 +143,7 @@ export const useParkingSelection = (mapRef) => {
       console.log("Buildings fetched:", buildings);
       
       if (buildings && buildings.length > 0) {
-        displayBuildingsOnMap(map, buildings);
+        displayBuildingsOnMap(map, buildings, parkingPolygon);
       }
     } catch (error) {
       console.error("Error fetching buildings:", error);
