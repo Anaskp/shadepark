@@ -8,25 +8,85 @@ import polygonClipping from 'polygon-clipping';
 
 const { difference } = polygonClipping;
 
+/** Debug URL flags: ?debug=all | ?debug=building-fill,building-outline,swept-area */
+const DEBUG = {
+  ALL: 'all',
+  BUILDING_FILL: 'building-fill',
+  BUILDING_OUTLINE: 'building-outline',
+  SWEPT_AREA: 'swept-area',
+};
+
+/**
+ * Parse debug query parameter from the current URL and return which debug layers to show.
+ * Only active in development (Vite: import.meta.env.DEV); production ignores ?debug=.
+ * @returns {{ showFill: boolean, showOutline: boolean, showSweptArea: boolean }}
+ */
+const getDebugLayerFlags = () => {
+  if (!import.meta.env.DEV) {
+    return { showFill: false, showOutline: false, showSweptArea: false };
+  }
+  const search = typeof globalThis !== 'undefined' && globalThis.location ? globalThis.location.search : '';
+  const urlParams = new URLSearchParams(search);
+  if (!urlParams.has('debug')) {
+    return { showFill: false, showOutline: false, showSweptArea: false };
+  }
+  const raw = urlParams.get('debug') ?? '';
+  const flags = raw ? raw.split(',').map((s) => s.trim().toLowerCase()) : [];
+  const hasAll = !raw || flags.includes(DEBUG.ALL);
+  return {
+    showFill: hasAll || flags.includes(DEBUG.BUILDING_FILL),
+    showOutline: hasAll || flags.includes(DEBUG.BUILDING_OUTLINE),
+    showSweptArea: hasAll || flags.includes(DEBUG.SWEPT_AREA),
+  };
+};
+
+/**
+ * Set or add a GeoJSON source on the map.
+ * If the source exists, updates its data; otherwise adds the source.
+ * @param {Object} map - MapLibre map instance
+ * @param {string} sourceId - Source ID
+ * @param {Object} geojson - GeoJSON data (FeatureCollection, etc.)
+ */
+const setOrAddGeoJSONSource = (map, sourceId, geojson) => {
+  if (map.getSource(sourceId)) {
+    map.getSource(sourceId).setData(geojson);
+  } else {
+    map.addSource(sourceId, {
+      type: "geojson",
+      data: geojson,
+    });
+  }
+};
+
+/**
+ * Remove layers from the map if they exist.
+ * @param {Object} map - MapLibre map instance
+ * @param {string[]} layerIds - Layer IDs to remove
+ */
+const removeLayersIfExist = (map, layerIds) => {
+  layerIds.forEach((id) => {
+    if (map.getLayer(id)) map.removeLayer(id);
+  });
+};
+
+/**
+ * Remove sources from the map if they exist.
+ * @param {Object} map - MapLibre map instance
+ * @param {string[]} sourceIds - Source IDs to remove
+ */
+const removeSourcesIfExist = (map, sourceIds) => {
+  sourceIds.forEach((id) => {
+    if (map.getSource(id)) map.removeSource(id);
+  });
+};
+
 /**
  * Remove all polygon-related layers and sources from the map
  * @param {Object} map - MapLibre map instance
  */
 export const removePolygonLayers = (map) => {
-  const layers = ["polygon-fill", "polygon-outline", "polygon-points", "polygon-preview"];
-  const sources = ["polygon", "polygon-preview"];
-
-  layers.forEach((layerId) => {
-    if (map.getLayer(layerId)) {
-      map.removeLayer(layerId);
-    }
-  });
-
-  sources.forEach((sourceId) => {
-    if (map.getSource(sourceId)) {
-      map.removeSource(sourceId);
-    }
-  });
+  removeLayersIfExist(map, ["polygon-fill", "polygon-outline", "polygon-points", "polygon-preview"]);
+  removeSourcesIfExist(map, ["polygon", "polygon-preview"]);
 };
 
 /**
@@ -34,20 +94,8 @@ export const removePolygonLayers = (map) => {
  * @param {Object} map - MapLibre map instance
  */
 export const removeBuildingsLayers = (map) => {
-  const layers = ["buildings-fill", "buildings-outline", "shadows-fill", "shadows-outline", "shadow-connections-fill", "swept-areas-fill"];
-  const sources = ["buildings", "shadows", "shadow-connections-fill", "swept-areas"];
-
-  layers.forEach((layerId) => {
-    if (map.getLayer(layerId)) {
-      map.removeLayer(layerId);
-    }
-  });
-
-  sources.forEach((sourceId) => {
-    if (map.getSource(sourceId)) {
-      map.removeSource(sourceId);
-    }
-  });
+  removeLayersIfExist(map, ["buildings-fill", "buildings-outline", "shadows-fill", "shadows-outline", "shadow-connections-fill", "swept-areas-fill"]);
+  removeSourcesIfExist(map, ["buildings", "shadows", "shadow-connections-fill", "swept-areas"]);
 };
 
 /**
@@ -105,26 +153,9 @@ export const displayBuildingsOnMap = (map, buildings, parkingPolygon = null) => 
     features: buildingFeatures,
   };
 
-  // Add or update buildings source
-  if (map.getSource("buildings")) {
-    map.getSource("buildings").setData(buildingsGeojson);
-  } else {
-    map.addSource("buildings", {
-      type: "geojson",
-      data: buildingsGeojson,
-    });
-  }
+  setOrAddGeoJSONSource(map, "buildings", buildingsGeojson);
 
-  // Add fill and outline layers for buildings based on debug query parameter
-  // ?debug=all | ?debug=building-fill,building-outline (comma-separated for multiple) | ?debug=building-fill
-  const search = typeof globalThis !== 'undefined' && globalThis.location ? globalThis.location.search : '';
-  const urlParams = new URLSearchParams(search);
-  const rawDebug = urlParams.get('debug');
-  const debugFlags = rawDebug ? rawDebug.split(',').map((s) => s.trim().toLowerCase()) : [];
-  const hasAll = !rawDebug || debugFlags.includes('all');
-  const showFill = urlParams.has('debug') && (hasAll || debugFlags.includes('building-fill'));
-  const showOutline = urlParams.has('debug') && (hasAll || debugFlags.includes('building-outline'));
-  const showSweptArea = urlParams.has('debug') && (hasAll || debugFlags.includes('swept-area'));
+  const { showFill, showOutline, showSweptArea } = getDebugLayerFlags();
 
   if (showFill && !map.getLayer("buildings-fill")) {
     map.addLayer({
@@ -158,9 +189,8 @@ export const displayBuildingsOnMap = (map, buildings, parkingPolygon = null) => 
   if (parkingPolygon) {
     displayShadowsOnMap(map, buildings, parkingPolygon, showSweptArea);
   } else if (!showSweptArea) {
-    // Remove swept areas when no parking polygon and not debugging
-    if (map.getLayer("swept-areas-fill")) map.removeLayer("swept-areas-fill");
-    if (map.getSource("swept-areas")) map.removeSource("swept-areas");
+    removeLayersIfExist(map, ["swept-areas-fill"]);
+    removeSourcesIfExist(map, ["swept-areas"]);
   }
 };
 
@@ -263,27 +293,7 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon, showSweptArea = fal
     today.setHours(9, 0, 0, 0); // 9AM
     
     const shadowPolygons = createShadowPolygons(buildings, today, center.lat, center.lng);
-    
-    const buildingsCoords = {};
-    const shadowsCoords = {};
-    
-    buildings.forEach((building, index) => {
-      const buildingNum = index + 1;
-      if (building.geometry?.coordinates) {
-        buildingsCoords[buildingNum] = building.geometry.coordinates;
-      }
-    });
-    
-    shadowPolygons.forEach((shadowGeometry, index) => {
-      const shadowNum = index + 1;
-      if (shadowGeometry?.coordinates) {
-        shadowsCoords[shadowNum] = shadowGeometry.coordinates;
-      }
-    });
-    
-    console.log('Buildings coordinates:', buildingsCoords);
-    console.log('Shadows coordinates:', shadowsCoords);
-    
+
     if (shadowPolygons.length === 0) {
       return;
     }
@@ -301,51 +311,29 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon, showSweptArea = fal
       features: shadowFeatures,
     };
 
-    // Add or update shadows source
-    if (map.getSource("shadows")) {
-      map.getSource("shadows").setData(shadowsGeojson);
-    } else {
-      map.addSource("shadows", {
-        type: "geojson",
-        data: shadowsGeojson,
-      });
-    }
+    setOrAddGeoJSONSource(map, "shadows", shadowsGeojson);
 
     // Compute and display swept areas only when debug allows
     if (showSweptArea) {
       const sweptAreaFeatures = [];
-      const sweptAreasCoords = {};
-      
+
       for (let i = 0; i < buildings.length; i++) {
         const building = buildings[i];
         const shadowGeometry = shadowPolygons[i];
-        
+
         const result = computeSweptAreaFeatures(building, shadowGeometry, i);
         if (result) {
           sweptAreaFeatures.push(...result.features);
-          const buildingNum = i + 1;
-          if (result.coordinates.length > 0) {
-            sweptAreasCoords[buildingNum] = result.coordinates;
-          }
         }
       }
-      
-      console.log('Swept areas coordinates:', sweptAreasCoords);
-      
+
       if (sweptAreaFeatures.length > 0) {
         const sweptAreasGeojson = {
           type: "FeatureCollection",
           features: sweptAreaFeatures,
         };
         
-        if (map.getSource("swept-areas")) {
-          map.getSource("swept-areas").setData(sweptAreasGeojson);
-        } else {
-          map.addSource("swept-areas", {
-            type: "geojson",
-            data: sweptAreasGeojson,
-          });
-        }
+        setOrAddGeoJSONSource(map, "swept-areas", sweptAreasGeojson);
         
         if (!map.getLayer("swept-areas-fill")) {
           let beforeId = null;
@@ -366,8 +354,8 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon, showSweptArea = fal
         }
       }
     } else {
-      if (map.getLayer("swept-areas-fill")) map.removeLayer("swept-areas-fill");
-      if (map.getSource("swept-areas")) map.removeSource("swept-areas");
+      removeLayersIfExist(map, ["swept-areas-fill"]);
+      removeSourcesIfExist(map, ["swept-areas"]);
     }
   } catch (error) {
     console.warn("Shadow visualization not available. Please install suncalc: npm install suncalc", error);
@@ -381,19 +369,8 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon, showSweptArea = fal
  * @param {boolean} closed - Whether the polygon is closed
  */
 export const updatePolygonOnMap = (map, points, closed = false) => {
-  // Remove existing polygon layers
-  if (map.getLayer("polygon-fill")) {
-    map.removeLayer("polygon-fill");
-  }
-  if (map.getLayer("polygon-outline")) {
-    map.removeLayer("polygon-outline");
-  }
-  if (map.getLayer("polygon-points")) {
-    map.removeLayer("polygon-points");
-  }
-  if (map.getSource("polygon")) {
-    map.removeSource("polygon");
-  }
+  removeLayersIfExist(map, ["polygon-fill", "polygon-outline", "polygon-points"]);
+  removeSourcesIfExist(map, ["polygon"]);
 
   if (points.length === 0) return;
 
@@ -450,15 +427,7 @@ export const updatePolygonOnMap = (map, points, closed = false) => {
     features: features,
   };
 
-  // Add or update polygon source
-  if (map.getSource("polygon")) {
-    map.getSource("polygon").setData(geojson);
-  } else {
-    map.addSource("polygon", {
-      type: "geojson",
-      data: geojson,
-    });
-  }
+  setOrAddGeoJSONSource(map, "polygon", geojson);
 
   // Add fill layer (only if closed)
   if (closed && points.length >= 3) {
@@ -517,12 +486,8 @@ export const updatePolygonOnMap = (map, points, closed = false) => {
  */
 export const updatePreviewLine = (map, points, mousePosition, isPolygonClosed) => {
   if (!mousePosition || points.length === 0 || isPolygonClosed) {
-    if (map.getLayer("polygon-preview")) {
-      map.removeLayer("polygon-preview");
-    }
-    if (map.getSource("polygon-preview")) {
-      map.removeSource("polygon-preview");
-    }
+    removeLayersIfExist(map, ["polygon-preview"]);
+    removeSourcesIfExist(map, ["polygon-preview"]);
     return;
   }
 
@@ -540,14 +505,7 @@ export const updatePreviewLine = (map, points, mousePosition, isPolygonClosed) =
     ],
   };
 
-  if (map.getSource("polygon-preview")) {
-    map.getSource("polygon-preview").setData(previewLine);
-  } else {
-    map.addSource("polygon-preview", {
-      type: "geojson",
-      data: previewLine,
-    });
-  }
+  setOrAddGeoJSONSource(map, "polygon-preview", previewLine);
 
   if (!map.getLayer("polygon-preview")) {
     map.addLayer({

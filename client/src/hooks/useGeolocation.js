@@ -59,10 +59,13 @@ export const useGeolocation = (mapRef, markerRef) => {
     } catch (error) {
       setIsLocating(false);
       const { errorTitle, errorMessage } = getGeolocationError(error);
-      onError({
-        title: errorTitle,
-        message: errorMessage,
-      });
+      if (setModal) {
+        setModal({
+          isOpen: true,
+          title: errorTitle,
+          message: errorMessage,
+        });
+      }
     }
   };
 

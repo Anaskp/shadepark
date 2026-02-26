@@ -24,6 +24,9 @@ const TimeSelectionSheet = ({ isOpen, onConfirm, onCancel }) => {
       setToTime(defaultToTime);
       hasInitialized.current = true;
     }
+    if (!isOpen) {
+      hasInitialized.current = false;
+    }
   }, [isOpen]);
 
   const handleSubmit = () => {
