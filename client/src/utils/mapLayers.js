@@ -115,49 +115,52 @@ export const displayBuildingsOnMap = (map, buildings, parkingPolygon = null) => 
     });
   }
 
-  // Add fill and outline layers for buildings (only if debug query parameter is present)
+  // Add fill and outline layers for buildings based on debug query parameter
+  // ?debug=all | ?debug=building-fill,building-outline (comma-separated for multiple) | ?debug=building-fill
   const search = typeof globalThis !== 'undefined' && globalThis.location ? globalThis.location.search : '';
   const urlParams = new URLSearchParams(search);
-  const isDebug = urlParams.has('debug');
-  
-  if (isDebug) {
-    // Add fill layer
-    if (!map.getLayer("buildings-fill")) {
-      map.addLayer({
-        id: "buildings-fill",
-        type: "fill",
-        source: "buildings",
-        paint: {
-          "fill-color": "#EF4444",
-          "fill-opacity": 0.4,
-        },
-      });
-    }
-    
-    // Add outline layer
-    if (!map.getLayer("buildings-outline")) {
-      map.addLayer({
-        id: "buildings-outline",
-        type: "line",
-        source: "buildings",
-        paint: {
-          "line-color": "#DC2626",
-          "line-width": 2,
-        },
-      });
-    }
-  } else {
-    if (map.getLayer("buildings-fill")) {
-      map.removeLayer("buildings-fill");
-    }
-    if (map.getLayer("buildings-outline")) {
-      map.removeLayer("buildings-outline");
-    }
+  const rawDebug = urlParams.get('debug');
+  const debugFlags = rawDebug ? rawDebug.split(',').map((s) => s.trim().toLowerCase()) : [];
+  const hasAll = !rawDebug || debugFlags.includes('all');
+  const showFill = urlParams.has('debug') && (hasAll || debugFlags.includes('building-fill'));
+  const showOutline = urlParams.has('debug') && (hasAll || debugFlags.includes('building-outline'));
+  const showSweptArea = urlParams.has('debug') && (hasAll || debugFlags.includes('swept-area'));
+
+  if (showFill && !map.getLayer("buildings-fill")) {
+    map.addLayer({
+      id: "buildings-fill",
+      type: "fill",
+      source: "buildings",
+      paint: {
+        "fill-color": "#EF4444",
+        "fill-opacity": 0.4,
+      },
+    });
+  } else if (!showFill && map.getLayer("buildings-fill")) {
+    map.removeLayer("buildings-fill");
+  }
+
+  if (showOutline && !map.getLayer("buildings-outline")) {
+    map.addLayer({
+      id: "buildings-outline",
+      type: "line",
+      source: "buildings",
+      paint: {
+        "line-color": "#DC2626",
+        "line-width": 2,
+      },
+    });
+  } else if (!showOutline && map.getLayer("buildings-outline")) {
+    map.removeLayer("buildings-outline");
   }
 
   // Display shadows if parking polygon is provided
   if (parkingPolygon) {
-    displayShadowsOnMap(map, buildings, parkingPolygon);
+    displayShadowsOnMap(map, buildings, parkingPolygon, showSweptArea);
+  } else if (!showSweptArea) {
+    // Remove swept areas when no parking polygon and not debugging
+    if (map.getLayer("swept-areas-fill")) map.removeLayer("swept-areas-fill");
+    if (map.getSource("swept-areas")) map.removeSource("swept-areas");
   }
 };
 
@@ -250,8 +253,9 @@ const computeSweptAreaFeatures = (building, shadowGeometry, index) => {
  * @param {Object} map - MapLibre map instance
  * @param {Array<Object>} buildings - Array of building objects
  * @param {Object} parkingPolygon - GeoJSON Polygon geometry for calculating sun position
+ * @param {boolean} showSweptArea - Whether to draw swept areas (debug-controlled)
  */
-const displayShadowsOnMap = (map, buildings, parkingPolygon) => {
+const displayShadowsOnMap = (map, buildings, parkingPolygon, showSweptArea = false) => {
   try {
     const center = getPolygonCenter(parkingPolygon);
     
@@ -307,61 +311,63 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon) => {
       });
     }
 
-    // Compute and display swept areas (building + shadow + side faces)
-    const sweptAreaFeatures = [];
-    const sweptAreasCoords = {};
-    
-    for (let i = 0; i < buildings.length; i++) {
-      const building = buildings[i];
-      const shadowGeometry = shadowPolygons[i];
+    // Compute and display swept areas only when debug allows
+    if (showSweptArea) {
+      const sweptAreaFeatures = [];
+      const sweptAreasCoords = {};
       
-      const result = computeSweptAreaFeatures(building, shadowGeometry, i);
-      if (result) {
-        sweptAreaFeatures.push(...result.features);
-        const buildingNum = i + 1;
-        if (result.coordinates.length > 0) {
-          sweptAreasCoords[buildingNum] = result.coordinates;
+      for (let i = 0; i < buildings.length; i++) {
+        const building = buildings[i];
+        const shadowGeometry = shadowPolygons[i];
+        
+        const result = computeSweptAreaFeatures(building, shadowGeometry, i);
+        if (result) {
+          sweptAreaFeatures.push(...result.features);
+          const buildingNum = i + 1;
+          if (result.coordinates.length > 0) {
+            sweptAreasCoords[buildingNum] = result.coordinates;
+          }
         }
       }
-    }
-    
-    console.log('Swept areas coordinates:', sweptAreasCoords);
-    
-    if (sweptAreaFeatures.length > 0) {
-      const sweptAreasGeojson = {
-        type: "FeatureCollection",
-        features: sweptAreaFeatures,
-      };
       
-      // Add or update swept areas source
-      if (map.getSource("swept-areas")) {
-        map.getSource("swept-areas").setData(sweptAreasGeojson);
-      } else {
-        map.addSource("swept-areas", {
-          type: "geojson",
-          data: sweptAreasGeojson,
-        });
-      }
+      console.log('Swept areas coordinates:', sweptAreasCoords);
       
-      // Add fill layer for swept areas (grey fill, same as shadow color)
-      if (!map.getLayer("swept-areas-fill")) {
-        let beforeId = null;
-        if (map.getLayer("buildings-outline")) {
-          beforeId = "buildings-outline";
-        } else if (map.getLayer("buildings-fill")) {
-          beforeId = "buildings-fill";
+      if (sweptAreaFeatures.length > 0) {
+        const sweptAreasGeojson = {
+          type: "FeatureCollection",
+          features: sweptAreaFeatures,
+        };
+        
+        if (map.getSource("swept-areas")) {
+          map.getSource("swept-areas").setData(sweptAreasGeojson);
+        } else {
+          map.addSource("swept-areas", {
+            type: "geojson",
+            data: sweptAreasGeojson,
+          });
         }
         
-        map.addLayer({
-          id: "swept-areas-fill",
-          type: "fill",
-          source: "swept-areas",
-          paint: {
-            "fill-color": "#1F2937",
-            "fill-opacity": 0.3,
-          },
-        }, beforeId);
+        if (!map.getLayer("swept-areas-fill")) {
+          let beforeId = null;
+          if (map.getLayer("buildings-outline")) {
+            beforeId = "buildings-outline";
+          } else if (map.getLayer("buildings-fill")) {
+            beforeId = "buildings-fill";
+          }
+          map.addLayer({
+            id: "swept-areas-fill",
+            type: "fill",
+            source: "swept-areas",
+            paint: {
+              "fill-color": "#1F2937",
+              "fill-opacity": 0.3,
+            },
+          }, beforeId);
+        }
       }
+    } else {
+      if (map.getLayer("swept-areas-fill")) map.removeLayer("swept-areas-fill");
+      if (map.getSource("swept-areas")) map.removeSource("swept-areas");
     }
   } catch (error) {
     console.warn("Shadow visualization not available. Please install suncalc: npm install suncalc", error);
