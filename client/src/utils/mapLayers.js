@@ -6,7 +6,7 @@ import { createShadowPolygons } from './shadowUtils';
 import { sweptOuterRing, normalizeRing } from './polygonUtils';
 import polygonClipping from 'polygon-clipping';
 
-const { difference } = polygonClipping;
+const { difference, intersection, union } = polygonClipping;
 
 /** Debug URL flags: ?debug=all | ?debug=building-fill,building-outline,swept-area */
 const DEBUG = {
@@ -81,6 +81,66 @@ const removeSourcesIfExist = (map, sourceIds) => {
 };
 
 /**
+ * Convert polygon-clipping result (array of polygons) to GeoJSON geometry.
+ * @param {Array} multipolygon - polygon-clipping result: [polygon, ...], each polygon = [ring, ...holes]
+ * @returns {Object|null} - GeoJSON Polygon or MultiPolygon, or null if empty
+ */
+const multipolygonToGeojson = (multipolygon) => {
+  if (!multipolygon || multipolygon.length === 0) return null;
+  if (multipolygon.length === 1) {
+    return { type: "Polygon", coordinates: multipolygon[0] };
+  }
+  return { type: "MultiPolygon", coordinates: multipolygon };
+};
+
+/**
+ * Compute parking slot analysis: intersection (in shadow) and difference (sunny) with swept areas.
+ * @param {Object} parkingPolygon - GeoJSON Polygon { type, coordinates }
+ * @param {Array<Object>} sweptAreaFeatures - Array of GeoJSON features with Polygon geometry
+ * @returns {{ inShadow: Object|null, sunny: Object|null }} - GeoJSON geometries for green (shadow) and red (sunny)
+ */
+const computeParkingAnalysis = (parkingPolygon, sweptAreaFeatures) => {
+  if (!parkingPolygon?.coordinates?.[0] || parkingPolygon.coordinates[0].length < 3) {
+    return { inShadow: null, sunny: null };
+  }
+  const parkingRing = parkingPolygon.coordinates[0];
+  const parkingNorm = normalizeRing(parkingRing);
+  const parkingForClip = [[...parkingNorm, parkingNorm[0]]];
+
+  if (!sweptAreaFeatures || sweptAreaFeatures.length === 0) {
+    return {
+      inShadow: null,
+      sunny: { type: "Polygon", coordinates: [parkingForClip[0]] },
+    };
+  }
+
+  const sweptPolygons = sweptAreaFeatures.map((f) => {
+    const ring = f.geometry?.coordinates?.[0];
+    if (!ring || ring.length < 3) return null;
+    const norm = normalizeRing(ring);
+    return [[...norm, norm[0]]];
+  }).filter(Boolean);
+
+  let sweptUnion = sweptPolygons[0];
+  for (let i = 1; i < sweptPolygons.length; i++) {
+    sweptUnion = union(sweptUnion, sweptPolygons[i]);
+  }
+  if (!sweptUnion || sweptUnion.length === 0) {
+    return {
+      inShadow: null,
+      sunny: { type: "Polygon", coordinates: [parkingForClip[0]] },
+    };
+  }
+
+  const inShadow = intersection(parkingForClip, sweptUnion);
+  const sunny = difference(parkingForClip, sweptUnion);
+  return {
+    inShadow: multipolygonToGeojson(inShadow),
+    sunny: multipolygonToGeojson(sunny),
+  };
+};
+
+/**
  * Remove all polygon-related layers and sources from the map
  * @param {Object} map - MapLibre map instance
  */
@@ -94,8 +154,12 @@ export const removePolygonLayers = (map) => {
  * @param {Object} map - MapLibre map instance
  */
 export const removeBuildingsLayers = (map) => {
-  removeLayersIfExist(map, ["buildings-fill", "buildings-outline", "shadows-fill", "shadows-outline", "shadow-connections-fill", "swept-areas-fill"]);
-  removeSourcesIfExist(map, ["buildings", "shadows", "shadow-connections-fill", "swept-areas"]);
+  removeLayersIfExist(map, [
+    "buildings-fill", "buildings-outline",
+    "shadows-fill", "shadows-outline", "shadow-connections-fill", "swept-areas-fill",
+    "parking-in-shadow-fill", "parking-sunny-fill",
+  ]);
+  removeSourcesIfExist(map, ["buildings", "shadows", "shadow-connections-fill", "swept-areas", "parking-analysis"]);
 };
 
 /**
@@ -294,68 +358,90 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon, showSweptArea = fal
     
     const shadowPolygons = createShadowPolygons(buildings, today, center.lat, center.lng);
 
-    if (shadowPolygons.length === 0) {
-      return;
-    }
-
     const shadowFeatures = shadowPolygons.map((shadowGeometry, index) => ({
       type: "Feature",
-      properties: {
-        id: `shadow-${index}`,
-      },
+      properties: { id: `shadow-${index}` },
       geometry: shadowGeometry,
     }));
-
-    const shadowsGeojson = {
+    setOrAddGeoJSONSource(map, "shadows", {
       type: "FeatureCollection",
       features: shadowFeatures,
-    };
+    });
 
-    setOrAddGeoJSONSource(map, "shadows", shadowsGeojson);
+    // Always compute swept area features (for parking analysis and optional debug layer)
+    const sweptAreaFeatures = [];
+    for (let i = 0; i < buildings.length; i++) {
+      const building = buildings[i];
+      const shadowGeometry = shadowPolygons[i];
+      const result = computeSweptAreaFeatures(building, shadowGeometry, i);
+      if (result) sweptAreaFeatures.push(...result.features);
+    }
 
-    // Compute and display swept areas only when debug allows
-    if (showSweptArea) {
-      const sweptAreaFeatures = [];
-
-      for (let i = 0; i < buildings.length; i++) {
-        const building = buildings[i];
-        const shadowGeometry = shadowPolygons[i];
-
-        const result = computeSweptAreaFeatures(building, shadowGeometry, i);
-        if (result) {
-          sweptAreaFeatures.push(...result.features);
-        }
-      }
-
-      if (sweptAreaFeatures.length > 0) {
-        const sweptAreasGeojson = {
-          type: "FeatureCollection",
-          features: sweptAreaFeatures,
-        };
-        
-        setOrAddGeoJSONSource(map, "swept-areas", sweptAreasGeojson);
-        
-        if (!map.getLayer("swept-areas-fill")) {
-          let beforeId = null;
-          if (map.getLayer("buildings-outline")) {
-            beforeId = "buildings-outline";
-          } else if (map.getLayer("buildings-fill")) {
-            beforeId = "buildings-fill";
-          }
-          map.addLayer({
-            id: "swept-areas-fill",
-            type: "fill",
-            source: "swept-areas",
-            paint: {
-              "fill-color": "#1F2937",
-              "fill-opacity": 0.3,
-            },
-          }, beforeId);
-        }
+    if (showSweptArea && sweptAreaFeatures.length > 0) {
+      setOrAddGeoJSONSource(map, "swept-areas", {
+        type: "FeatureCollection",
+        features: sweptAreaFeatures,
+      });
+      if (!map.getLayer("swept-areas-fill")) {
+        let beforeId = null;
+        if (map.getLayer("buildings-outline")) beforeId = "buildings-outline";
+        else if (map.getLayer("buildings-fill")) beforeId = "buildings-fill";
+        map.addLayer({
+          id: "swept-areas-fill",
+          type: "fill",
+          source: "swept-areas",
+          paint: { "fill-color": "#1F2937", "fill-opacity": 0.3 },
+        }, beforeId);
       }
     } else {
       removeLayersIfExist(map, ["swept-areas-fill"]);
       removeSourcesIfExist(map, ["swept-areas"]);
+    }
+
+    // Parking analysis: green = in shadow, red = sunny (good parking)
+    removeLayersIfExist(map, ["polygon-fill"]);
+    const { inShadow, sunny } = computeParkingAnalysis(parkingPolygon, sweptAreaFeatures);
+    const parkingAnalysisFeatures = [];
+    if (inShadow) {
+      parkingAnalysisFeatures.push({
+        type: "Feature",
+        properties: { zone: "shadow" },
+        geometry: inShadow,
+      });
+    }
+    if (sunny) {
+      parkingAnalysisFeatures.push({
+        type: "Feature",
+        properties: { zone: "sunny" },
+        geometry: sunny,
+      });
+    }
+    if (parkingAnalysisFeatures.length > 0) {
+      setOrAddGeoJSONSource(map, "parking-analysis", {
+        type: "FeatureCollection",
+        features: parkingAnalysisFeatures,
+      });
+      if (!map.getLayer("parking-in-shadow-fill")) {
+        map.addLayer({
+          id: "parking-in-shadow-fill",
+          type: "fill",
+          source: "parking-analysis",
+          filter: ["==", ["get", "zone"], "shadow"],
+          paint: { "fill-color": "#22C55E", "fill-opacity": 0.5 },
+        });
+      }
+      if (!map.getLayer("parking-sunny-fill")) {
+        map.addLayer({
+          id: "parking-sunny-fill",
+          type: "fill",
+          source: "parking-analysis",
+          filter: ["==", ["get", "zone"], "sunny"],
+          paint: { "fill-color": "#EF4444", "fill-opacity": 0.5 },
+        });
+      }
+    } else {
+      removeLayersIfExist(map, ["parking-in-shadow-fill", "parking-sunny-fill"]);
+      removeSourcesIfExist(map, ["parking-analysis"]);
     }
   } catch (error) {
     console.warn("Shadow visualization not available. Please install suncalc: npm install suncalc", error);
@@ -369,8 +455,8 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon, showSweptArea = fal
  * @param {boolean} closed - Whether the polygon is closed
  */
 export const updatePolygonOnMap = (map, points, closed = false) => {
-  removeLayersIfExist(map, ["polygon-fill", "polygon-outline", "polygon-points"]);
-  removeSourcesIfExist(map, ["polygon"]);
+  removeLayersIfExist(map, ["polygon-fill", "polygon-outline", "polygon-points", "parking-in-shadow-fill", "parking-sunny-fill"]);
+  removeSourcesIfExist(map, ["polygon", "parking-analysis"]);
 
   if (points.length === 0) return;
 
