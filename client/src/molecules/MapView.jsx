@@ -7,6 +7,7 @@ import TimeSelectionSheet from "./TimeSelectionSheet";
 import CurrentLocationButton from "../atoms/CurrentLocationButton";
 import SelectParkingAreaButton from "../atoms/SelectParkingAreaButton";
 import DrawingHintButton from "../atoms/DrawingHintButton";
+import ParkingLegend from "./ParkingLegend";
 import { useMap } from "../hooks/useMap";
 import { useGeolocation } from "../hooks/useGeolocation";
 import { useParkingSelection } from "../hooks/useParkingSelection";
@@ -33,7 +34,8 @@ const MapView = () => {
     showTimeSelection,
     setShowTimeSelection,
     pendingPolygon,
-    fetchBuildings
+    fetchBuildings,
+    hasParkingAnalysis,
   } = useParkingSelection(mapRef);
 
   const handleTimeConfirm = ({ fromTime, toTime }) => {
@@ -77,6 +79,8 @@ const MapView = () => {
           <SelectParkingAreaButton handleSetParking={() =>  handleSetParking(setModal) } />
         </>
       )}
+      {/* Legend stays mounted so it always shows when analysis is visible */}
+      <ParkingLegend visible={hasParkingAnalysis} />
       
       {/* Time Selection Sheet */}
       <TimeSelectionSheet

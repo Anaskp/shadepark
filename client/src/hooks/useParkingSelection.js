@@ -16,6 +16,7 @@ export const useParkingSelection = (mapRef) => {
   const [isLoading, setIsLoading] = useState(false);
   const [showTimeSelection, setShowTimeSelection] = useState(false);
   const [pendingPolygon, setPendingPolygon] = useState(null);
+  const [hasParkingAnalysis, setHasParkingAnalysis] = useState(false);
   const clickHandlerRef = useRef(null);
   const mouseMoveHandlerRef = useRef(null);
 
@@ -31,6 +32,7 @@ export const useParkingSelection = (mapRef) => {
     }
 
     removePolygonLayers(map);
+    setHasParkingAnalysis(false);
 
     setIsSetParking(false);
     setIsPolygonClosed(false);
@@ -56,6 +58,7 @@ export const useParkingSelection = (mapRef) => {
     setPolygonPoints([]);
     setIsPolygonClosed(false);
     setIsSetParking(true);
+    setHasParkingAnalysis(false);
     disableMapInteractions(map);
   }, []);
 
@@ -143,6 +146,7 @@ export const useParkingSelection = (mapRef) => {
       
       if (buildings && buildings.length > 0) {
         displayBuildingsOnMap(map, buildings, parkingPolygon, timeRange);
+        setHasParkingAnalysis(true);
       }
     } catch (error) {
       console.error("Error fetching buildings:", error);
@@ -262,7 +266,8 @@ export const useParkingSelection = (mapRef) => {
     showTimeSelection,
     setShowTimeSelection,
     pendingPolygon,
-    fetchBuildings
+    fetchBuildings,
+    hasParkingAnalysis,
   };
 };
 
