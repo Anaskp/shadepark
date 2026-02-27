@@ -142,9 +142,7 @@ export const projectBuildingShadow = (building, date, centerLat, centerLng) => {
  * @returns {Array<Object>} - Array of shadow polygon geometries
  */
 export const createShadowPolygons = (buildings, date, centerLat, centerLng) => {
-  return buildings
-    .map(building => projectBuildingShadow(building, date, centerLat, centerLng))
-    .filter(shadow => shadow !== null);
+  return buildings.map((building) => projectBuildingShadow(building, date, centerLat, centerLng));
 };
 
 

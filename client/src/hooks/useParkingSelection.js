@@ -142,7 +142,7 @@ export const useParkingSelection = (mapRef) => {
       const buildings = await fetchBuildingsService(parkingPolygon, timeRange);
       
       if (buildings && buildings.length > 0) {
-        displayBuildingsOnMap(map, buildings, parkingPolygon);
+        displayBuildingsOnMap(map, buildings, parkingPolygon, timeRange);
       }
     } catch (error) {
       console.error("Error fetching buildings:", error);

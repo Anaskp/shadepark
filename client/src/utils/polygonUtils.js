@@ -72,6 +72,57 @@ export const extractPointsFromPolygon = (polygon) => {
 };
 
 /**
+ * Ray-casting: test if point [lng, lat] is inside a ring (closed polygon boundary).
+ * @param {Array<number>} point - [lng, lat]
+ * @param {Array<Array<number>>} ring - Closed ring [[lng, lat], ...]
+ * @returns {boolean}
+ */
+export const pointInRing = (point, ring) => {
+  if (!ring || ring.length < 3) return false;
+  const [x, y] = point;
+  let inside = false;
+  const n = ring.length;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+};
+
+/**
+ * Test if point is inside a polygon (first ring = outer).
+ * @param {Array<number>} point - [lng, lat]
+ * @param {Object} polygon - GeoJSON Polygon { coordinates: [outerRing, ...holes] }
+ * @returns {boolean}
+ */
+export const pointInPolygon = (point, polygon) => {
+  if (!polygon?.coordinates?.[0]) return false;
+  const outer = polygon.coordinates[0];
+  if (!pointInRing(point, outer)) return false;
+  for (let k = 1; k < polygon.coordinates.length; k++) {
+    if (pointInRing(point, polygon.coordinates[k])) return false;
+  }
+  return true;
+};
+
+/**
+ * Test if point is inside a multipolygon (polygon-clipping format: array of polygons, each [ring]).
+ * @param {Array<number>} point - [lng, lat]
+ * @param {Array<Array<Array<number>>>} multipolygon - [polygon, ...], each polygon = [ring]
+ * @returns {boolean}
+ */
+export const pointInMultipolygon = (point, multipolygon) => {
+  if (!multipolygon || multipolygon.length === 0) return false;
+  for (const polygon of multipolygon) {
+    if (polygon?.[0] && pointInRing(point, polygon[0])) return true;
+  }
+  return false;
+};
+
+/**
  * Normalize a ring by removing duplicate closing point if it exists
  * @param {Array<Array<number>>} ring - Array of [lng, lat] coordinates
  * @returns {Array<Array<number>>} - Normalized ring without duplicate closing point
