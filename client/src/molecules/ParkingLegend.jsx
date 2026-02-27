@@ -29,7 +29,7 @@ const ParkingLegend = ({ visible }) => {
   return (
     <>
       <div
-        className="absolute bottom-4 left-4 z-10"
+        className="absolute top-4 left-4 sm:top-auto sm:bottom-4 z-10"
         aria-label="Sun exposure legend: red is more sun, green is more shade"
       >
         <div className="relative bg-white/95 backdrop-blur-sm rounded-lg shadow-lg border border-gray-200 p-2.5 font-inter flex flex-col gap-1">
