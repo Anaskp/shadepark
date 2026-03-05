@@ -2,7 +2,7 @@
  * Utility functions for managing map layers (polygons, buildings, etc.)
  */
 
-import { createShadowPolygons } from './shadowUtils';
+import { createShadowPolygons, getSunPosition } from './shadowUtils';
 import { sweptOuterRing, normalizeRing, pointInPolygon, pointInMultipolygon } from './polygonUtils';
 import polygonClipping from 'polygon-clipping';
 
@@ -283,19 +283,21 @@ const buildingsToUnionMultipolygon = (buildings) => {
 /**
  * Build a grid of scored cells over the parking polygon (score = fraction of time in shadow).
  * Each cell is clipped to the parking polygon so there is no blank space at edges.
- * Shade = inside swept union (swept area includes building ∪ shadow, so building footprint is already counted).
+ * Shade = inside swept union, or sun below horizon (night = full shade).
  * @param {Object} parkingPolygon - GeoJSON Polygon
  * @param {Array<Array>} sweptUnionsPerTimestamp - For each timestamp, polygon-clipping multipolygon (swept union)
+ * @param {boolean[]} [isSunUpPerTimestamp] - For each timestamp, true if sun above horizon; if false, that time counts as full shade
  * @param {number} [gridRes] - Cells per axis; if omitted, computed from parking size (~3m per cell)
  * @returns {Array<Object>} - GeoJSON features with property score (0–1)
  */
-const computeParkingScoreGrid = (parkingPolygon, sweptUnionsPerTimestamp, gridRes) => {
+const computeParkingScoreGrid = (parkingPolygon, sweptUnionsPerTimestamp, isSunUpPerTimestamp, gridRes) => {
   const resolution = gridRes ?? getGridResolutionForParking(parkingPolygon);
   const bbox = getPolygonBounds(parkingPolygon);
   if (!bbox) return [];
   const [minLng, minLat, maxLng, maxLat] = bbox;
   const numTimestamps = sweptUnionsPerTimestamp.length;
   if (numTimestamps === 0) return [];
+  const sunUp = isSunUpPerTimestamp && isSunUpPerTimestamp.length === numTimestamps ? isSunUpPerTimestamp : null;
 
   const parkingRing = parkingPolygon.coordinates[0];
   const parkingNorm = normalizeRing(parkingRing);
@@ -329,8 +331,9 @@ const computeParkingScoreGrid = (parkingPolygon, sweptUnionsPerTimestamp, gridRe
         if (firstRing) reprPoint = ringCentroid(firstRing);
       }
       let inShadowCount = 0;
-      for (const sweptUnion of sweptUnionsPerTimestamp) {
-        if (pointInMultipolygon(reprPoint, sweptUnion)) inShadowCount++;
+      for (let t = 0; t < numTimestamps; t++) {
+        const inShade = (sunUp && !sunUp[t]) || pointInMultipolygon(reprPoint, sweptUnionsPerTimestamp[t]);
+        if (inShade) inShadowCount++;
       }
       const score = numTimestamps > 0 ? inShadowCount / numTimestamps : 0;
       const geometry = multipolygonToGeojson(clipped);
@@ -405,60 +408,58 @@ const getPolygonCenter = (polygon) => {
 export const displayBuildingsOnMap = (map, buildings, parkingPolygon = null, timeRange = null) => {
   removeBuildingsLayers(map);
 
-  if (!buildings || buildings.length === 0) {
-    return;
-  }
-
-  const buildingFeatures = buildings.map((building) => ({
-    type: "Feature",
-    properties: {
-      id: building.id,
-      height: building.height,
-    },
-    geometry: building.geometry,
-  }));
-
-  const buildingsGeojson = {
-    type: "FeatureCollection",
-    features: buildingFeatures,
-  };
-
-  setOrAddGeoJSONSource(map, "buildings", buildingsGeojson);
-
+  const hasBuildings = buildings && buildings.length > 0;
   const { showFill, showOutline, showSweptArea } = getDebugLayerFlags();
 
-  if (showFill && !map.getLayer("buildings-fill")) {
-    map.addLayer({
-      id: "buildings-fill",
-      type: "fill",
-      source: "buildings",
-      paint: {
-        "fill-color": "#EF4444",
-        "fill-opacity": 0.4,
+  if (hasBuildings) {
+    const buildingFeatures = buildings.map((building) => ({
+      type: "Feature",
+      properties: {
+        id: building.id,
+        height: building.height,
       },
-    });
-  } else if (!showFill && map.getLayer("buildings-fill")) {
-    map.removeLayer("buildings-fill");
+      geometry: building.geometry,
+    }));
+
+    const buildingsGeojson = {
+      type: "FeatureCollection",
+      features: buildingFeatures,
+    };
+
+    setOrAddGeoJSONSource(map, "buildings", buildingsGeojson);
+
+    if (showFill && !map.getLayer("buildings-fill")) {
+      map.addLayer({
+        id: "buildings-fill",
+        type: "fill",
+        source: "buildings",
+        paint: {
+          "fill-color": "#EF4444",
+          "fill-opacity": 0.4,
+        },
+      });
+    } else if (!showFill && map.getLayer("buildings-fill")) {
+      map.removeLayer("buildings-fill");
+    }
+
+    if (showOutline && !map.getLayer("buildings-outline")) {
+      map.addLayer({
+        id: "buildings-outline",
+        type: "line",
+        source: "buildings",
+        paint: {
+          "line-color": "#DC2626",
+          "line-width": 2,
+        },
+      });
+    } else if (!showOutline && map.getLayer("buildings-outline")) {
+      map.removeLayer("buildings-outline");
+    }
   }
 
-  if (showOutline && !map.getLayer("buildings-outline")) {
-    map.addLayer({
-      id: "buildings-outline",
-      type: "line",
-      source: "buildings",
-      paint: {
-        "line-color": "#DC2626",
-        "line-width": 2,
-      },
-    });
-  } else if (!showOutline && map.getLayer("buildings-outline")) {
-    map.removeLayer("buildings-outline");
-  }
-
-  const showParkingGradient = !(showFill || showOutline || showSweptArea);
-  // Display shadows and parking analysis only when parking polygon and time range are both provided
+  const showParkingGradient = !hasBuildings || !(showFill || showOutline || showSweptArea);
   if (parkingPolygon && timeRange?.fromTime != null && timeRange?.toTime != null) {
-    displayShadowsOnMap(map, buildings, parkingPolygon, timeRange, showSweptArea, showParkingGradient);
+    displayShadowsOnMap(map, hasBuildings ? buildings : [], parkingPolygon, timeRange, showSweptArea, showParkingGradient);
   } else if (!showSweptArea) {
     removeLayersIfExist(map, ["swept-areas-fill", "parking-analysis-fill", "parking-in-shadow-fill", "parking-sunny-fill"]);
     removeSourcesIfExist(map, ["swept-areas", "parking-analysis"]);
@@ -536,6 +537,7 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon, timeRange, showSwep
 
     const center = getPolygonCenter(parkingPolygon);
     const sweptUnionsPerTimestamp = [];
+    const isSunUpPerTimestamp = timestamps.map((date) => getSunPosition(date, center.lat, center.lng).altitude > 0);
     let lastShadowPolygons = [];
     let lastSweptAreaFeatures = [];
 
@@ -581,7 +583,7 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon, timeRange, showSwep
     removeLayersIfExist(map, ["polygon-fill", "parking-in-shadow-fill", "parking-sunny-fill", "parking-analysis-fill"]);
 
     if (showParkingGradient) {
-      const gridFeatures = computeParkingScoreGrid(parkingPolygon, sweptUnionsPerTimestamp);
+      const gridFeatures = computeParkingScoreGrid(parkingPolygon, sweptUnionsPerTimestamp, isSunUpPerTimestamp);
       if (gridFeatures.length > 0) {
         setOrAddGeoJSONSource(map, "parking-analysis", {
           type: "FeatureCollection",

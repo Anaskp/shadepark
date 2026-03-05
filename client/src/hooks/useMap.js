@@ -3,9 +3,33 @@ import maplibregl from "maplibre-gl";
 import { getInitialCenter } from "../utils/geolocation";
 import { createStyledMarker } from "../utils/mapMarker";
 
+/** ESRI World Imagery: satellite/aerial basemap. */
+const MAP_STYLE = {
+  version: 8,
+  sources: {
+    "esri-world-imagery": {
+      type: "raster",
+      tiles: [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      ],
+      tileSize: 256,
+      attribution:
+        "Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+    },
+  },
+  layers: [
+    {
+      id: "esri-satellite-layer",
+      type: "raster",
+      source: "esri-world-imagery",
+      minzoom: 0,
+      maxzoom: 22,
+    },
+  ],
+};
+
 /**
  * Custom hook for initializing and managing the map instance
- * @param {Object} options - Map configuration options
  * @returns {Object} - { mapRef, markerRef, mapContainerRef }
  */
 export const useMap = () => {
@@ -18,14 +42,18 @@ export const useMap = () => {
 
     const initializeMap = async () => {
       const center = await getInitialCenter([75.7842895286332, 11.249374725885966]);
-      
+
       if (!mapContainerRef.current || mapRef.current) return;
 
       const map = new maplibregl.Map({
         container: mapContainerRef.current,
-        style: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
+        style: MAP_STYLE,
         center: center,
         zoom: 18,
+        pitch: 0,
+        bearing: 0,
+        maxPitch: 0,
+        dragRotate: false,
       });
 
       mapRef.current = map;
