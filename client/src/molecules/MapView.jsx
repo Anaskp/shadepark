@@ -94,7 +94,7 @@ const MapView = () => {
         <div className="absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center">
           <div className="bg-white rounded-lg shadow-xl p-8 flex flex-col items-center gap-4">
             <Loader2 size={48} className="animate-spin text-[#4F46E5]" />
-            <p className="text-gray-700 font-inter font-medium text-lg">Loading buildings...</p>
+            <p className="text-gray-700 font-inter font-medium text-lg">Finding shade...</p>
           </div>
         </div>
       )}

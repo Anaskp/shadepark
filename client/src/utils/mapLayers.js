@@ -11,7 +11,7 @@ const { difference, intersection, union } = polygonClipping;
 /** Target parking grid cell size in meters (~one car width). */
 const PARKING_CELL_SIZE_METERS = 3;
 
-/** Debug URL flags: ?debug=all | ?debug=building-fill,building-outline,swept-area */
+/** Debug URL flags: ?debug=all | ?debug=building-fill,building-outline,swept-area ; ?time=14 for single-hour view (0-23) */
 const DEBUG = {
   ALL: 'all',
   BUILDING_FILL: 'building-fill',
@@ -19,29 +19,49 @@ const DEBUG = {
   SWEPT_AREA: 'swept-area',
 };
 
+/** Match hour only (0-23) for debug time param */
+const HOUR_PARAM_REGEX = /^(0?[0-9]|1[0-9]|2[0-3])$/;
+
 /**
  * Parse debug query parameter from the current URL and return which debug layers to show.
- * Only active in development (Vite: import.meta.env.DEV); production ignores ?debug=.
- * @returns {{ showFill: boolean, showOutline: boolean, showSweptArea: boolean }}
+ * @returns {{ showFill: boolean, showOutline: boolean, showSweptArea: boolean, debugTime: string|null }}
  */
 const getDebugLayerFlags = () => {
-  if (!import.meta.env.DEV) {
-    return { showFill: false, showOutline: false, showSweptArea: false };
-  }
   const search = typeof globalThis !== 'undefined' && globalThis.location ? globalThis.location.search : '';
   const urlParams = new URLSearchParams(search);
-  if (!urlParams.has('debug')) {
-    return { showFill: false, showOutline: false, showSweptArea: false };
-  }
+
   const raw = urlParams.get('debug') ?? '';
   const flags = raw ? raw.split(',').map((s) => s.trim().toLowerCase()) : [];
-  const hasAll = !raw || flags.includes(DEBUG.ALL);
+  const hasDebug = urlParams.has('debug');
+  const hasAll = hasDebug && (!raw || flags.includes(DEBUG.ALL));
+  const showFill = hasAll || (hasDebug && flags.includes(DEBUG.BUILDING_FILL));
+  const showOutline = hasAll || (hasDebug && flags.includes(DEBUG.BUILDING_OUTLINE));
+  const showSweptArea = hasAll || (hasDebug && flags.includes(DEBUG.SWEPT_AREA));
+
+  let debugTime = null;
+  if (hasDebug) {
+    const timeParam = urlParams.get('time')?.trim();
+    if (timeParam && HOUR_PARAM_REGEX.test(timeParam)) {
+      const hour = Number.parseInt(timeParam, 10);
+      if (hour >= 0 && hour <= 23) {
+        debugTime = `${String(hour).padStart(2, '0')}:00`;
+      }
+    }
+  }
+
   return {
-    showFill: hasAll || flags.includes(DEBUG.BUILDING_FILL),
-    showOutline: hasAll || flags.includes(DEBUG.BUILDING_OUTLINE),
-    showSweptArea: hasAll || flags.includes(DEBUG.SWEPT_AREA),
+    showFill,
+    showOutline,
+    showSweptArea,
+    debugTime,
   };
 };
+
+/**
+ * Return debug time from URL when ?debug= and ?time= are set. Use to skip time selector.
+ * @returns {string|null} - "HH:00" or null
+ */
+export const getDebugTimeFromUrl = () => getDebugLayerFlags().debugTime;
 
 /**
  * Set or add a GeoJSON source on the map.
@@ -97,53 +117,6 @@ const multipolygonToGeojson = (multipolygon) => {
 };
 
 /**
- * Compute parking slot analysis: intersection (in shadow) and difference (sunny) with swept areas.
- * @param {Object} parkingPolygon - GeoJSON Polygon { type, coordinates }
- * @param {Array<Object>} sweptAreaFeatures - Array of GeoJSON features with Polygon geometry
- * @returns {{ inShadow: Object|null, sunny: Object|null }} - GeoJSON geometries for green (shadow) and red (sunny)
- */
-const computeParkingAnalysis = (parkingPolygon, sweptAreaFeatures) => {
-  if (!parkingPolygon?.coordinates?.[0] || parkingPolygon.coordinates[0].length < 3) {
-    return { inShadow: null, sunny: null };
-  }
-  const parkingRing = parkingPolygon.coordinates[0];
-  const parkingNorm = normalizeRing(parkingRing);
-  const parkingForClip = [[...parkingNorm, parkingNorm[0]]];
-
-  if (!sweptAreaFeatures || sweptAreaFeatures.length === 0) {
-    return {
-      inShadow: null,
-      sunny: { type: "Polygon", coordinates: [parkingForClip[0]] },
-    };
-  }
-
-  const sweptPolygons = sweptAreaFeatures.map((f) => {
-    const ring = f.geometry?.coordinates?.[0];
-    if (!ring || ring.length < 3) return null;
-    const norm = normalizeRing(ring);
-    return [[...norm, norm[0]]];
-  }).filter(Boolean);
-
-  let sweptUnion = sweptPolygons[0];
-  for (let i = 1; i < sweptPolygons.length; i++) {
-    sweptUnion = union(sweptUnion, sweptPolygons[i]);
-  }
-  if (!sweptUnion || sweptUnion.length === 0) {
-    return {
-      inShadow: null,
-      sunny: { type: "Polygon", coordinates: [parkingForClip[0]] },
-    };
-  }
-
-  const inShadow = intersection(parkingForClip, sweptUnion);
-  const sunny = difference(parkingForClip, sweptUnion);
-  return {
-    inShadow: multipolygonToGeojson(inShadow),
-    sunny: multipolygonToGeojson(sunny),
-  };
-};
-
-/**
  * Parse "HH:mm" string to hours and minutes.
  * @param {string} timeStr - "HH:mm"
  * @returns {{ h: number, m: number }} or null
@@ -170,7 +143,7 @@ const getFifteenMinuteTimestamps = (fromTime, toTime, baseDate = new Date()) => 
   if (!from || !to) return [];
   const fromMinutes = from.h * 60 + from.m;
   let toMinutes = to.h * 60 + to.m;
-  if (toMinutes <= fromMinutes) toMinutes += 24 * 60;
+  if (fromMinutes !== toMinutes && toMinutes < fromMinutes) toMinutes += 24 * 60;
   const timestamps = [];
   for (let m = fromMinutes; m <= toMinutes; m += 15) {
     const d = new Date(baseDate);
@@ -256,28 +229,6 @@ const ringCentroid = (ring) => {
     sumLat += lat;
   }
   return [sumLng / pts.length, sumLat / pts.length];
-};
-
-/**
- * Build polygon-clipping multipolygon (union) of all building footprints.
- * Used to treat "inside building" as shaded when scoring parking slots.
- * @param {Array<Object>} buildings - Array of { geometry: { coordinates } }
- * @returns {Array<Array<Array<number>>>} - polygon-clipping multipolygon or empty array
- */
-const buildingsToUnionMultipolygon = (buildings) => {
-  if (!buildings?.length) return [];
-  const polygons = buildings.map((b) => {
-    const ring = b.geometry?.coordinates?.[0];
-    if (!ring || ring.length < 3) return null;
-    const norm = normalizeRing(ring);
-    return [[...norm, norm[0]]];
-  }).filter(Boolean);
-  if (polygons.length === 0) return [];
-  let result = polygons[0];
-  for (let i = 1; i < polygons.length; i++) {
-    result = union(result, polygons[i]);
-  }
-  return result;
 };
 
 /**
@@ -409,7 +360,11 @@ export const displayBuildingsOnMap = (map, buildings, parkingPolygon = null, tim
   removeBuildingsLayers(map);
 
   const hasBuildings = buildings && buildings.length > 0;
-  const { showFill, showOutline, showSweptArea } = getDebugLayerFlags();
+  const { showFill, showOutline, showSweptArea, debugTime } = getDebugLayerFlags();
+
+  const effectiveTimeRange = debugTime
+    ? { fromTime: debugTime, toTime: debugTime }
+    : timeRange;
 
   if (hasBuildings) {
     const buildingFeatures = buildings.map((building) => ({
@@ -458,8 +413,8 @@ export const displayBuildingsOnMap = (map, buildings, parkingPolygon = null, tim
   }
 
   const showParkingGradient = !hasBuildings || !(showFill || showOutline || showSweptArea);
-  if (parkingPolygon && timeRange?.fromTime != null && timeRange?.toTime != null) {
-    displayShadowsOnMap(map, hasBuildings ? buildings : [], parkingPolygon, timeRange, showSweptArea, showParkingGradient);
+  if (parkingPolygon && effectiveTimeRange?.fromTime != null && effectiveTimeRange?.toTime != null) {
+    displayShadowsOnMap(map, hasBuildings ? buildings : [], parkingPolygon, effectiveTimeRange, showSweptArea, showParkingGradient);
   } else if (!showSweptArea) {
     removeLayersIfExist(map, ["swept-areas-fill", "parking-analysis-fill", "parking-in-shadow-fill", "parking-sunny-fill"]);
     removeSourcesIfExist(map, ["swept-areas", "parking-analysis"]);
@@ -532,7 +487,12 @@ const computeSweptAreaFeatures = (building, shadowGeometry, index) => {
  */
 const displayShadowsOnMap = (map, buildings, parkingPolygon, timeRange, showSweptArea = false, showParkingGradient = true) => {
   try {
-    const timestamps = getFifteenMinuteTimestamps(timeRange.fromTime, timeRange.toTime);
+    const { debugTime } = getDebugLayerFlags();
+    const effectiveTimeRange =
+      debugTime != null
+        ? { fromTime: debugTime, toTime: debugTime }
+        : timeRange;
+    const timestamps = getFifteenMinuteTimestamps(effectiveTimeRange.fromTime, effectiveTimeRange.toTime);
     if (timestamps.length === 0) return;
 
     const center = getPolygonCenter(parkingPolygon);
@@ -554,26 +514,37 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon, timeRange, showSwep
       sweptUnionsPerTimestamp.push(unionMulti);
     }
 
+    const shadowFeatures = lastShadowPolygons
+      .map((g, i) => (g ? { type: "Feature", properties: { id: `shadow-${i}` }, geometry: g } : null))
+      .filter(Boolean);
+
     setOrAddGeoJSONSource(map, "shadows", {
       type: "FeatureCollection",
-      features: lastShadowPolygons
-        .map((g, i) => (g ? { type: "Feature", properties: { id: `shadow-${i}` }, geometry: g } : null))
-        .filter(Boolean),
+      features: shadowFeatures,
     });
 
-    if (showSweptArea && lastSweptAreaFeatures.length > 0) {
-      setOrAddGeoJSONSource(map, "swept-areas", {
-        type: "FeatureCollection",
-        features: lastSweptAreaFeatures,
-      });
-      if (!map.getLayer("swept-areas-fill")) {
-        let beforeId = map.getLayer("buildings-outline") ? "buildings-outline" : (map.getLayer("buildings-fill") || undefined);
-        map.addLayer({
-          id: "swept-areas-fill",
-          type: "fill",
-          source: "swept-areas",
-          paint: { "fill-color": "#1F2937", "fill-opacity": 0.3 },
-        }, beforeId);
+    if (showSweptArea) {
+      const sweptFeatures =
+        lastSweptAreaFeatures.length > 0
+          ? lastSweptAreaFeatures
+          : shadowFeatures;
+      if (sweptFeatures.length > 0) {
+        setOrAddGeoJSONSource(map, "swept-areas", {
+          type: "FeatureCollection",
+          features: sweptFeatures,
+        });
+        if (!map.getLayer("swept-areas-fill")) {
+          const beforeId = map.getLayer("buildings-outline") ? "buildings-outline" : (map.getLayer("buildings-fill") || undefined);
+          map.addLayer({
+            id: "swept-areas-fill",
+            type: "fill",
+            source: "swept-areas",
+            paint: { "fill-color": "#1F2937", "fill-opacity": 0.3 },
+          }, beforeId);
+        }
+      } else {
+        removeLayersIfExist(map, ["swept-areas-fill"]);
+        removeSourcesIfExist(map, ["swept-areas"]);
       }
     } else {
       removeLayersIfExist(map, ["swept-areas-fill"]);

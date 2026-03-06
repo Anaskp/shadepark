@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { enableMapInteractions, disableMapInteractions } from "../utils/mapInteractions";
-import { removePolygonLayers, displayBuildingsOnMap, updatePolygonOnMap, updatePreviewLine } from "../utils/mapLayers";
+import { removePolygonLayers, displayBuildingsOnMap, updatePolygonOnMap, updatePreviewLine, getDebugTimeFromUrl } from "../utils/mapLayers";
 import { isPointNearPoint, createClosedPolygon, extractPointsFromPolygon } from "../utils/polygonUtils";
 import { fetchBuildings as fetchBuildingsService } from "../services/buildingsService";
 
@@ -85,62 +85,12 @@ export const useParkingSelection = (mapRef) => {
     setIsSetParking(true);
   }, [pendingPolygon]);
 
-  const handleDone = useCallback((setModal) => {
-    const map = mapRef.current;
-    if (!map) return;
-    
-    if (polygonPoints.length < 3) {
-      if (setModal) {
-        setModal({
-          isOpen : true,
-          title  : "Polygon Not Valid",
-          message: "Polygon must have at least 3 points.",
-        });
-      }
-      return null;
-    }
-    
-    let parkingPolygon;
-    try {
-      const closedCoordinates = createClosedPolygon(polygonPoints);
-      parkingPolygon = {
-        type: "Polygon",
-        coordinates: [closedCoordinates]
-      };
-    } catch (error) {
-      if (setModal) {
-        setModal({
-          isOpen : true,
-          title  : "Polygon Not Valid",
-          message: error.message || "Polygon must have at least 3 points.",
-        });
-      }
-      return null;
-    }
-    
-    if (clickHandlerRef.current) {
-      map.off("click", clickHandlerRef.current);
-      clickHandlerRef.current = null;
-    }
-    if (mouseMoveHandlerRef.current) {
-      map.off("mousemove", mouseMoveHandlerRef.current);
-      mouseMoveHandlerRef.current = null;
-    }
-    
-    enableMapInteractions(map);
-    
-    setPendingPolygon(parkingPolygon);
-    setShowTimeSelection(true);
-    
-    return parkingPolygon;
-  }, [polygonPoints]);
-
   const fetchBuildings = useCallback(async (parkingPolygon, timeRange, setModal) => {
     const map = mapRef.current;
     if (!map) return;
-    
+
     setIsLoading(true);
-    
+
     try {
       const buildings = await fetchBuildingsService(parkingPolygon, timeRange);
 
@@ -164,6 +114,62 @@ export const useParkingSelection = (mapRef) => {
       setPendingPolygon(null);
     }
   }, []);
+
+  const handleDone = useCallback((setModal) => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (polygonPoints.length < 3) {
+      if (setModal) {
+        setModal({
+          isOpen : true,
+          title  : "Polygon Not Valid",
+          message: "Polygon must have at least 3 points.",
+        });
+      }
+      return null;
+    }
+
+    let parkingPolygon;
+    try {
+      const closedCoordinates = createClosedPolygon(polygonPoints);
+      parkingPolygon = {
+        type: "Polygon",
+        coordinates: [closedCoordinates]
+      };
+    } catch (error) {
+      if (setModal) {
+        setModal({
+          isOpen : true,
+          title  : "Polygon Not Valid",
+          message: error.message || "Polygon must have at least 3 points.",
+        });
+      }
+      return null;
+    }
+
+    if (clickHandlerRef.current) {
+      map.off("click", clickHandlerRef.current);
+      clickHandlerRef.current = null;
+    }
+    if (mouseMoveHandlerRef.current) {
+      map.off("mousemove", mouseMoveHandlerRef.current);
+      mouseMoveHandlerRef.current = null;
+    }
+
+    enableMapInteractions(map);
+
+    const debugTime = getDebugTimeFromUrl();
+    if (debugTime) {
+      fetchBuildings(parkingPolygon, { fromTime: debugTime, toTime: debugTime }, setModal);
+      return parkingPolygon;
+    }
+
+    setPendingPolygon(parkingPolygon);
+    setShowTimeSelection(true);
+
+    return parkingPolygon;
+  }, [polygonPoints, fetchBuildings]);
 
   const handleRemoveLastPoint = useCallback(() => {
     const map = mapRef.current;
