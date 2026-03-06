@@ -4,11 +4,6 @@ import { removePolygonLayers, displayBuildingsOnMap, updatePolygonOnMap, updateP
 import { isPointNearPoint, createClosedPolygon, extractPointsFromPolygon } from "../utils/polygonUtils";
 import { fetchBuildings as fetchBuildingsService } from "../services/buildingsService";
 
-/**
- * Custom hook for managing parking area selection mode
- * @param {Object} mapRef - Reference to the map instance
- * @returns {Object} - { isSetParking, handleSetParking, handleCancel, handleDone, isPolygonClosed, ... }
- */
 export const useParkingSelection = (mapRef) => {
   const [isSetParking, setIsSetParking] = useState(false);
   const [isPolygonClosed, setIsPolygonClosed] = useState(false);
@@ -180,8 +175,6 @@ export const useParkingSelection = (mapRef) => {
 
       const updatedPoints = currentPoints.slice(0, -1);
       setIsPolygonClosed(false);
-      
-      // Update map synchronously - no need for setTimeout
       updatePolygonOnMap(map, updatedPoints, false);
       updatePreviewLine(map, updatedPoints, null, false);
       

@@ -1,15 +1,5 @@
-import React from "react";
 import { Undo2, Loader2 } from "lucide-react";
 
-/**
- * Navigation bar component for polygon drawing mode
- * @param {Function} onCancel - Function to call when cancel is clicked
- * @param {Function} onDone - Function to call when done is clicked
- * @param {Function} onUndo - Function to call when undo is clicked
- * @param {boolean} isPolygonClosed - Whether the polygon is closed
- * @param {number} pointCount - Number of points in the polygon
- * @param {boolean} isLoading - Whether the API call is in progress
- */
 const DrawingNavigationBar = ({ onCancel, onDone, onUndo, isPolygonClosed, pointCount, isLoading = false }) => {
   return (
     <div className="absolute top-0 left-0 right-0 z-10 bg-gray-100/95 backdrop-blur-sm border-b border-gray-200">

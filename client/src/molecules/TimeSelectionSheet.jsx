@@ -1,13 +1,7 @@
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useMobile } from "../hooks/useMobile";
 import { getDefaultTimeRange } from "../utils/timeUtils";
 
-/**
- * Time selection component - shows modal on desktop, bottom sheet on mobile
- * @param {boolean} isOpen - Whether the sheet is open
- * @param {Function} onConfirm - Function to call when confirmed, receives { fromTime, toTime }
- * @param {Function} onCancel - Function to call when cancelled
- */
 const TimeSelectionSheet = ({ isOpen, onConfirm, onCancel }) => {
   const isMobile = useMobile();
   const [fromTime, setFromTime] = useState("");
@@ -33,7 +27,9 @@ const TimeSelectionSheet = ({ isOpen, onConfirm, onCancel }) => {
     onConfirm({ fromTime, toTime });
   };
 
-  const handleBackdropClick = () => {
+  const handleBackdropClick = (e) => {
+    if (e.target !== e.currentTarget) return;
+
     const activeInput = focusedInput === "from" ? fromInputRef.current : toInputRef.current;
     if (activeInput) {
       activeInput.blur();
@@ -54,9 +50,7 @@ const TimeSelectionSheet = ({ isOpen, onConfirm, onCancel }) => {
         Select Time Range
       </h2>
 
-      {/* Time selection content */}
       <div className="mb-6 space-y-4">
-        {/* From Time Input */}
         <div>
           <label 
             htmlFor="from-time" 
@@ -76,7 +70,6 @@ const TimeSelectionSheet = ({ isOpen, onConfirm, onCancel }) => {
           />
         </div>
 
-        {/* To Time Input */}
         <div>
           <label 
             htmlFor="to-time" 
@@ -97,7 +90,6 @@ const TimeSelectionSheet = ({ isOpen, onConfirm, onCancel }) => {
         </div>
       </div>
 
-      {/* Action Buttons */}
       <div className="flex gap-3">
         <button
           onClick={onCancel}
@@ -117,37 +109,28 @@ const TimeSelectionSheet = ({ isOpen, onConfirm, onCancel }) => {
 
   return (
     <>
-      {/* Backdrop */}
-      <div 
-        className="fixed inset-0 bg-black/50 z-40"
+      <button
+        type="button"
+        aria-label="Close time selection"
+        className="fixed inset-0 w-full h-full bg-black/50 z-40 cursor-default"
         onClick={handleBackdropClick}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !isMobile) {
             onCancel();
           }
         }}
-        role="button"
-        tabIndex={-1}
-        aria-label="Close time selection"
       />
-      
+
       {isMobile ? (
-        /* Bottom Sheet for Mobile */
         <div className="fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-3xl shadow-2xl animate-slide-up max-h-[90vh] overflow-y-auto">
-          {/* Drag Handle */}
           <div className="flex justify-center pt-3 pb-2">
             <div className="w-12 h-1 bg-gray-300 rounded-full" />
           </div>
           {content}
         </div>
       ) : (
-        /* Modal for Desktop */
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div 
-            className="bg-white rounded-2xl shadow-2xl max-w-md w-full mx-4 transform transition-all"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full mx-4 transform transition-all">
             {content}
           </div>
         </div>

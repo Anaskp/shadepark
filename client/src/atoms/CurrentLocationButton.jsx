@@ -1,4 +1,3 @@
-import React from 'react'
 import CurrentLocationSpinner from './CurrentLocationSpinner'
 import { MapPin } from 'lucide-react'
 

@@ -1,11 +1,6 @@
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Info } from "lucide-react";
 
-/**
- * Legend for the parking sun/shade gradient. Shown when analysis is visible.
- * - Compact gradient strip + "More sun" / "More shade" (primary)
- * - (i) button opens short explanation (secondary)
- */
 const ParkingLegend = ({ visible }) => {
   const [showInfo, setShowInfo] = useState(false);
   const dialogRef = useRef(null);
@@ -58,7 +53,6 @@ const ParkingLegend = ({ visible }) => {
         </div>
       </div>
 
-      {/* Info modal */}
       <dialog
         ref={dialogRef}
         onCancel={closeInfo}
@@ -81,23 +75,23 @@ const ParkingLegend = ({ visible }) => {
             <strong className="text-gray-800">green</strong> = more shade. The score is the
             fraction of time in shade (0–100%).
           </p>
-            <div
-              className="w-full h-3 rounded-full border border-gray-200 mb-2"
-              style={gradientStyle}
-            />
-            <div className="flex justify-between text-[10px] text-gray-500 mb-4">
-              <span>More sun</span>
-              <span>More shade</span>
-            </div>
-            <button
-              type="button"
-              onClick={closeInfo}
-              className="w-full bg-[#4F46E5] font-inter font-medium text-base px-7 py-3 rounded-xl text-white hover:bg-[#4338CA] transition-colors"
-            >
-              OK
-            </button>
+          <div
+            className="w-full h-3 rounded-full border border-gray-200 mb-2"
+            style={gradientStyle}
+          />
+          <div className="flex justify-between text-[10px] text-gray-500 mb-4">
+            <span>More sun</span>
+            <span>More shade</span>
           </div>
-        </dialog>
+          <button
+            type="button"
+            onClick={closeInfo}
+            className="w-full bg-[#4F46E5] font-inter font-medium text-base px-7 py-3 rounded-xl text-white hover:bg-[#4338CA] transition-colors"
+          >
+            OK
+          </button>
+         </div>
+      </dialog>
     </>
   );
 };

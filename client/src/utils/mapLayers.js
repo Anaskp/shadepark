@@ -6,7 +6,7 @@ import { createShadowPolygons, getSunPosition } from './shadowUtils';
 import { sweptOuterRing, normalizeRing, pointInPolygon, pointInMultipolygon } from './polygonUtils';
 import polygonClipping from 'polygon-clipping';
 
-const { difference, intersection, union } = polygonClipping;
+const { intersection, union } = polygonClipping;
 
 /** Target parking grid cell size in meters (~one car width). */
 const PARKING_CELL_SIZE_METERS = 3;
@@ -659,7 +659,6 @@ export const updatePolygonOnMap = (map, points, closed = false) => {
 
   setOrAddGeoJSONSource(map, "polygon", geojson);
 
-  // Add fill layer (only if closed)
   if (closed && points.length >= 3) {
     if (!map.getLayer("polygon-fill")) {
       map.addLayer({
@@ -675,7 +674,6 @@ export const updatePolygonOnMap = (map, points, closed = false) => {
     }
   }
 
-  // Add outline layer
   if (!map.getLayer("polygon-outline")) {
     map.addLayer({
       id: "polygon-outline",
@@ -690,7 +688,6 @@ export const updatePolygonOnMap = (map, points, closed = false) => {
     });
   }
 
-  // Add points layer
   if (!map.getLayer("polygon-points")) {
     map.addLayer({
       id: "polygon-points",

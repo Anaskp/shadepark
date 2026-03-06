@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Loader2 } from "lucide-react";
 import AlertModal from "./AlertModal";
@@ -48,15 +48,13 @@ const MapView = () => {
 
   return (
     <div className="relative">
-      {/* Map container */}
       <div className="h-screen w-full rounded-[14px] overflow-hidden border border-gray-200">
         <div ref={mapContainerRef} className="h-full w-full" />
       </div>
 
-      {/* Alert Modal */}
       <AlertModal
         isOpen={modal.isOpen}
-        onClose={() => setModal({ ...modal, isOpen: false })}
+        onClose={() => setModal((prev) => ({ ...prev, isOpen: false }))}
         title={modal.title}
         message={modal.message}
       />
@@ -75,21 +73,18 @@ const MapView = () => {
       )}
       {!isSetParking && (
         <>
-          <CurrentLocationButton handleGetCurrentLocation={() =>  handleGetCurrentLocation(setModal) } isLocating={isLocating} />
-          <SelectParkingAreaButton handleSetParking={() =>  handleSetParking(setModal) } />
+          <CurrentLocationButton handleGetCurrentLocation={() => handleGetCurrentLocation(setModal)} isLocating={isLocating} />
+          <SelectParkingAreaButton handleSetParking={() => handleSetParking(setModal)} />
         </>
       )}
-      {/* Legend stays mounted so it always shows when analysis is visible */}
       <ParkingLegend visible={hasParkingAnalysis} />
-      
-      {/* Time Selection Sheet */}
+
       <TimeSelectionSheet
         isOpen={showTimeSelection}
         onConfirm={handleTimeConfirm}
         onCancel={handleBackToDrawing}
       />
-      
-      {/* Full-screen loading overlay */}
+
       {isLoading && (
         <div className="absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center">
           <div className="bg-white rounded-lg shadow-xl p-8 flex flex-col items-center gap-4">
