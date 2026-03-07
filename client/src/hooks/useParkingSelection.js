@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { enableMapInteractions, disableMapInteractions } from "../utils/mapInteractions";
 import { removePolygonLayers, displayBuildingsOnMap, updatePolygonOnMap, updatePreviewLine, getDebugTimeFromUrl } from "../utils/mapLayers";
 import { isPointNearPoint, createClosedPolygon, extractPointsFromPolygon } from "../utils/polygonUtils";
-import { fetchBuildings as fetchBuildingsService } from "../services/buildingsService";
+import { fetchBuildings } from "../services/buildingsService";
 
 export const useParkingSelection = (mapRef) => {
   const [isSetParking, setIsSetParking] = useState(false);
@@ -15,27 +15,7 @@ export const useParkingSelection = (mapRef) => {
   const clickHandlerRef = useRef(null);
   const mouseMoveHandlerRef = useRef(null);
 
-  const resetParkingSelection = useCallback((map) => {
-    if (clickHandlerRef.current) {
-      map.off("click", clickHandlerRef.current);
-      clickHandlerRef.current = null;
-    }
-
-    if (mouseMoveHandlerRef.current) {
-      map.off("mousemove", mouseMoveHandlerRef.current);
-      mouseMoveHandlerRef.current = null;
-    }
-
-    removePolygonLayers(map);
-    setHasParkingAnalysis(false);
-
-    setIsSetParking(false);
-    setIsPolygonClosed(false);
-    setPolygonPoints([]);
-    enableMapInteractions(map);
-  }, []);
-
-  const handleSetParking = useCallback((setModal) => {
+  const handleSetParking = (setModal) => {
     const map = mapRef.current;
     if (!map) return;
 
@@ -55,13 +35,28 @@ export const useParkingSelection = (mapRef) => {
     setIsSetParking(true);
     setHasParkingAnalysis(false);
     disableMapInteractions(map);
-  }, []);
+  };
 
-  const handleCancel = useCallback(() => {
+  const handleCancel = () => {
     const map = mapRef.current;
     if (!map) return;
-    resetParkingSelection(map);
-  }, [resetParkingSelection]);
+
+    if (clickHandlerRef.current) {
+      map.off("click", clickHandlerRef.current);
+      clickHandlerRef.current = null;
+    }
+    if (mouseMoveHandlerRef.current) {
+      map.off("mousemove", mouseMoveHandlerRef.current);
+      mouseMoveHandlerRef.current = null;
+    }
+
+    removePolygonLayers(map);
+    setHasParkingAnalysis(false);
+    setIsSetParking(false);
+    setIsPolygonClosed(false);
+    setPolygonPoints([]);
+    enableMapInteractions(map);
+  };
 
   const handleBackToDrawing = useCallback(() => {
     const map = mapRef.current;
@@ -80,14 +75,14 @@ export const useParkingSelection = (mapRef) => {
     setIsSetParking(true);
   }, [pendingPolygon]);
 
-  const fetchBuildings = useCallback(async (parkingPolygon, timeRange, setModal) => {
+  const runShadeAnalysis = useCallback(async (parkingPolygon, timeRange, setModal) => {
     const map = mapRef.current;
     if (!map) return;
 
     setIsLoading(true);
 
     try {
-      const buildings = await fetchBuildingsService(parkingPolygon, timeRange);
+      const buildings = await fetchBuildings(parkingPolygon, timeRange);
 
       displayBuildingsOnMap(map, buildings ?? [], parkingPolygon, timeRange);
       setHasParkingAnalysis(true);
@@ -156,7 +151,7 @@ export const useParkingSelection = (mapRef) => {
 
     const debugTime = getDebugTimeFromUrl();
     if (debugTime) {
-      fetchBuildings(parkingPolygon, { fromTime: debugTime, toTime: debugTime }, setModal);
+      runShadeAnalysis(parkingPolygon, { fromTime: debugTime, toTime: debugTime }, setModal);
       return parkingPolygon;
     }
 
@@ -164,9 +159,9 @@ export const useParkingSelection = (mapRef) => {
     setShowTimeSelection(true);
 
     return parkingPolygon;
-  }, [polygonPoints, fetchBuildings]);
+  }, [polygonPoints, runShadeAnalysis]);
 
-  const handleRemoveLastPoint = useCallback(() => {
+  const handleRemoveLastPoint = () => {
     const map = mapRef.current;
     if (!map || !isSetParking) return;
 
@@ -180,7 +175,7 @@ export const useParkingSelection = (mapRef) => {
       
       return updatedPoints;
     });
-  }, [isSetParking]);
+  };
 
   useEffect(() => {
     const map = mapRef.current;
@@ -263,7 +258,7 @@ export const useParkingSelection = (mapRef) => {
     showTimeSelection,
     setShowTimeSelection,
     pendingPolygon,
-    fetchBuildings,
+    runShadeAnalysis,
     hasParkingAnalysis,
   };
 };

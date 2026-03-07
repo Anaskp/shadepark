@@ -34,7 +34,7 @@ const MapView = () => {
     showTimeSelection,
     setShowTimeSelection,
     pendingPolygon,
-    fetchBuildings,
+    runShadeAnalysis,
     hasParkingAnalysis,
   } = useParkingSelection(mapRef);
 
@@ -42,14 +42,14 @@ const MapView = () => {
     setShowTimeSelection(false);
     
     if (pendingPolygon) {
-      fetchBuildings(pendingPolygon, { fromTime, toTime }, setModal);
+      runShadeAnalysis(pendingPolygon, { fromTime, toTime }, setModal);
     }
   };
 
   return (
     <div className="relative">
-      <div className="h-screen w-full rounded-[14px] overflow-hidden border border-gray-200">
-        <div ref={mapContainerRef} className="h-full w-full" />
+      <div className="h-dvh w-full rounded-[14px] overflow-hidden border border-gray-200">
+        <div ref={mapContainerRef} className="h-full w-full min-h-0" />
       </div>
 
       <AlertModal

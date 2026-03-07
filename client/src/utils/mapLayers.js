@@ -117,16 +117,32 @@ const multipolygonToGeojson = (multipolygon) => {
 };
 
 /**
- * Parse "HH:mm" string to hours and minutes.
- * @param {string} timeStr - "HH:mm"
+ * Normalize time string for parsing (mobile-friendly: handles "HH:mm:ss", fullwidth colon, trim).
+ * @param {string} timeStr - "HH:mm" or "HH:mm:ss" or locale variants
+ * @returns {string|null} - "HH:mm" or null
+ */
+const normalizeTimeString = (timeStr) => {
+  if (!timeStr || typeof timeStr !== "string") return null;
+  const trimmed = timeStr.trim().replace(/\uFF1A/g, ":"); // fullwidth colon → ASCII
+  const parts = trimmed.split(":");
+  const hStr = parts[0]?.replace(/\D/g, "") || "";
+  const mStr = (parts[1]?.replace(/\D/g, "") || "").slice(0, 2);
+  if (hStr.length === 0) return null;
+  const h = parseInt(hStr, 10);
+  const m = parseInt(mStr || "0", 10);
+  if (Number.isNaN(h) || h < 0 || h > 23 || Number.isNaN(m) || m < 0 || m > 59) return null;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+};
+
+/**
+ * Parse "HH:mm" string to hours and minutes (uses normalizeTimeString for mobile compatibility).
+ * @param {string} timeStr - "HH:mm" or "HH:mm:ss"
  * @returns {{ h: number, m: number }} or null
  */
 const parseTimeString = (timeStr) => {
-  if (!timeStr || typeof timeStr !== "string") return null;
-  const parts = timeStr.trim().split(":");
-  const h = parseInt(parts[0], 10);
-  const m = parseInt(parts[1], 10) || 0;
-  if (Number.isNaN(h) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+  const normalized = normalizeTimeString(timeStr);
+  if (!normalized) return null;
+  const [h, m] = normalized.split(":").map((n) => parseInt(n, 10));
   return { h, m };
 };
 
@@ -145,10 +161,12 @@ const getFifteenMinuteTimestamps = (fromTime, toTime, baseDate = new Date()) => 
   let toMinutes = to.h * 60 + to.m;
   if (fromMinutes !== toMinutes && toMinutes < fromMinutes) toMinutes += 24 * 60;
   const timestamps = [];
+  const y = baseDate.getFullYear();
+  const mo = baseDate.getMonth();
+  const day = baseDate.getDate();
   for (let m = fromMinutes; m <= toMinutes; m += 15) {
-    const d = new Date(baseDate);
-    d.setHours(0, 0, 0, 0);
-    d.setMinutes(d.getMinutes() + m);
+    const d = new Date(y, mo, day, 0, 0, 0, 0);
+    d.setMinutes(m);
     timestamps.push(d);
   }
   return timestamps;
