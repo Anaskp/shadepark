@@ -19,7 +19,7 @@ export const getCurrentPosition = (options) => {
  * @param {Array<number>} fallbackCenter - [longitude, latitude] fallback coordinates
  * @returns {Promise<Array<number>>} - [longitude, latitude]
  */
-export const getInitialCenter = async (fallbackCenter = [75.828773, 11.255396]) => {
+export const getInitialCenter = async (fallbackCenter = [75.7842895286332, 11.249374725885966]) => {
   if (!navigator.geolocation) {
     return fallbackCenter;
   }
