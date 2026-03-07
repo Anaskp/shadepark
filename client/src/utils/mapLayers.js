@@ -333,7 +333,8 @@ export const removePolygonLayers = (map) => {
 export const removeBuildingsLayers = (map) => {
   removeLayersIfExist(map, [
     "buildings-fill", "buildings-outline",
-    "shadows-fill", "shadows-outline", "shadow-connections-fill", "swept-areas-fill",
+    "shadows-fill", "shadows-outline", "shadow-connections-fill",
+    "swept-areas-fill", "swept-areas-outline",
     "parking-in-shadow-fill", "parking-sunny-fill", "parking-analysis-fill",
   ]);
   removeSourcesIfExist(map, ["buildings", "shadows", "shadow-connections-fill", "swept-areas", "parking-analysis"]);
@@ -552,20 +553,27 @@ const displayShadowsOnMap = (map, buildings, parkingPolygon, timeRange, showSwep
           features: sweptFeatures,
         });
         if (!map.getLayer("swept-areas-fill")) {
-          const beforeId = map.getLayer("buildings-outline") ? "buildings-outline" : (map.getLayer("buildings-fill") || undefined);
           map.addLayer({
             id: "swept-areas-fill",
             type: "fill",
             source: "swept-areas",
-            paint: { "fill-color": "#1F2937", "fill-opacity": 0.3 },
-          }, beforeId);
+            paint: { "fill-color": "#1E3A5F", "fill-opacity": 0.45 },
+          });
+        }
+        if (!map.getLayer("swept-areas-outline")) {
+          map.addLayer({
+            id: "swept-areas-outline",
+            type: "line",
+            source: "swept-areas",
+            paint: { "line-color": "#1E3A5F", "line-width": 2 },
+          });
         }
       } else {
-        removeLayersIfExist(map, ["swept-areas-fill"]);
+        removeLayersIfExist(map, ["swept-areas-fill", "swept-areas-outline"]);
         removeSourcesIfExist(map, ["swept-areas"]);
       }
     } else {
-      removeLayersIfExist(map, ["swept-areas-fill"]);
+      removeLayersIfExist(map, ["swept-areas-fill", "swept-areas-outline"]);
       removeSourcesIfExist(map, ["swept-areas"]);
     }
 
