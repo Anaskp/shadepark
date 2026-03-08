@@ -4,7 +4,7 @@ ShadePark is a prototype web application that evaluates shade conditions in park
 
 Currently the dataset only contains buildings from **Kozhikode** (Kerala, India).
 
-<!-- TODO: Add screenshot of the map with a drawn parking polygon and shade analysis overlay -->
+![ShadePark screenshots](https://github.com/Anaskp/shadepark/blob/main/screenshots.png?raw=true)  
 
 ## Repository structure
 
