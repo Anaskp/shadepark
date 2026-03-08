@@ -123,6 +123,30 @@ export const pointInMultipolygon = (point, multipolygon) => {
 };
 
 /**
+ * Get a canonical Polygon geometry from a building as returned by the API.
+ * Handles GeoJSON Polygon, MultiPolygon, and Feature (nested geometry).
+ * Production (e.g. Supabase/PostGIS) may return a different shape than local Docker.
+ * @param {Object} building - { id, height, geometry } where geometry may be Polygon, Feature, or MultiPolygon
+ * @returns {{ type: "Polygon", coordinates: [number[][]] } | null} - Polygon with outer ring, or null if invalid/empty
+ */
+export const getCanonicalBuildingGeometry = (building) => {
+  const raw = building?.geometry;
+  if (!raw) return null;
+  const geom = raw.type === "Feature" ? raw.geometry : raw;
+  if (!geom?.coordinates || !Array.isArray(geom.coordinates)) return null;
+
+  let ring = null;
+  if (geom.type === "Polygon") {
+    ring = geom.coordinates[0];
+  } else if (geom.type === "MultiPolygon") {
+    const firstPoly = geom.coordinates[0];
+    ring = firstPoly && firstPoly[0];
+  }
+  if (!ring || ring.length < 3) return null;
+  return { type: "Polygon", coordinates: [ring] };
+};
+
+/**
  * Normalize a ring by removing duplicate closing point if it exists
  * @param {Array<Array<number>>} ring - Array of [lng, lat] coordinates
  * @returns {Array<Array<number>>} - Normalized ring without duplicate closing point

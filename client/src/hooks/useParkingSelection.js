@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { enableMapInteractions, disableMapInteractions } from "../utils/mapInteractions";
 import { removePolygonLayers, displayBuildingsOnMap, updatePolygonOnMap, updatePreviewLine, getDebugTimeFromUrl } from "../utils/mapLayers";
-import { isPointNearPoint, createClosedPolygon, extractPointsFromPolygon } from "../utils/polygonUtils";
+import { isPointNearPoint, createClosedPolygon, extractPointsFromPolygon, getCanonicalBuildingGeometry } from "../utils/polygonUtils";
 import { fetchBuildings } from "../services/buildingsService";
 
 export const useParkingSelection = (mapRef) => {
@@ -82,9 +82,15 @@ export const useParkingSelection = (mapRef) => {
     setIsLoading(true);
 
     try {
-      const buildings = await fetchBuildings(parkingPolygon, timeRange);
+      const rawBuildings = await fetchBuildings(parkingPolygon, timeRange) ?? [];
+      const buildings = rawBuildings
+        .map((b) => {
+          const geometry = getCanonicalBuildingGeometry(b);
+          return geometry ? { id: b.id, height: b.height, geometry } : null;
+        })
+        .filter(Boolean);
 
-      displayBuildingsOnMap(map, buildings ?? [], parkingPolygon, timeRange);
+      displayBuildingsOnMap(map, buildings, parkingPolygon, timeRange);
       setHasParkingAnalysis(true);
     } catch (error) {
       console.error("Error fetching buildings:", error);
