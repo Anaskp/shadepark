@@ -1,16 +1,67 @@
-# React + Vite
+# ShadePark — Client
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React frontend for ShadePark: map UI, parking polygon drawing, time range selection, and client-side shade analysis visualization.
 
-Currently, two official plugins are available:
+## Tech stack
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- **React 19** + **Vite 7**
+- **MapLibre GL JS** — map and drawing
+- **Tailwind CSS 4** — styling
+- **SunCalc** — sun position for shadow projection
+- **polygon-clipping** — swept-area unions and grid clipping
+- **Axios** — API requests
+- **Lucide React** — icons
 
-## React Compiler
+## Prerequisites
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- Node.js (v18+ recommended)
+- npm or yarn
 
-## Expanding the ESLint configuration
+## Run locally
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+1. **Install dependencies**
+
+   ```bash
+   cd client
+   npm install
+   ```
+
+2. **Configure backend URL (optional)**
+
+   The client calls the API using `VITE_BACKEND_URI`. If not set, it defaults to `http://localhost:5001`. The server typically runs on port **3001**, so for local dev create a `.env` in `client/`:
+
+   ```env
+   VITE_BACKEND_URI=http://localhost:3001
+   ```
+
+3. **Start the dev server**
+
+   ```bash
+   npm run dev
+   ```
+
+   Vite serves the app (default: [http://localhost:5173](http://localhost:5173)). Hot reload is enabled.
+
+4. **Run the backend**
+
+   Ensure the [server](../server/README.md) is running and the database is set up, or building fetch and shade analysis will fail.
+
+## Scripts
+
+| Script     | Command        | Description                    |
+| --------- | -------------- | ------------------------------ |
+| **dev**   | `npm run dev`  | Start Vite dev server          |
+| **build** | `npm run build`| Production build (`dist/`)     |
+| **preview** | `npm run preview` | Serve production build locally |
+| **lint**  | `npm run lint` | Run ESLint                     |
+
+## Main behaviour
+
+- **App** — Renders `MapView` and pings `GET /health` on load (e.g. to wake a hosted backend).
+- **Map** — MapLibre with ESRI World Imagery; initial center from browser geolocation or fallback coordinates; zoom 18.
+- **Current location** — Button triggers geolocation, flies map to user location, and places a marker.
+- **Select Parking Area** — Enters drawing mode (zoom &gt; 17 required). User adds points by clicking; preview line to cursor; click near first point to close polygon. Cancel / Undo last point / Done.
+- **Done** — Builds GeoJSON polygon and opens time range sheet (from/to). On submit, calls `POST /api/buildings` with `{ parkingPolygon, timeRange }`, then runs client-side shadow and score computation and draws the result on the map.
+- **Debug** — URL params `?debug=all|building-fill|building-outline|swept-area` and `?time=0..23` enable extra layers and fix a single hour (skips time sheet).
+
+No server-side rendering; the app is a single-page client that expects the backend and PostGIS dataset to be available.
