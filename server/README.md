@@ -40,7 +40,7 @@ Express API that returns buildings from a PostgreSQL/PostGIS database for a give
    FRONTEND_URL=http://localhost:5173
    ```
 
-   - `DB_*` — PostgreSQL connection (required for `/health` and `/api/buildings`).
+   - `DB_*` — PostgreSQL connection (required for `/ping` and `/api/buildings`).
    - `PORT` — Server listen port (default 3001).
    - `FRONTEND_URL` — Allowed CORS origin for the client (default `http://localhost:5173`).
 
@@ -67,9 +67,9 @@ Express API that returns buildings from a PostgreSQL/PostGIS database for a give
 
 ## API routes
 
-### `GET /health`
+### `GET /ping`
 
-- **Purpose:** Liveness/readiness; also used by the client to wake a cold backend.
+- **Purpose:** Liveness/readiness; also used by the client to wake a cold backend (avoids `/health`, which ad blockers often block).
 - **Response:** `200` with `{ "status": "ok" }` if the DB query succeeds; `500` with `{ "status": "db_error" }` on DB failure.
 - **DB:** Runs `SELECT 1` to verify the pool.
 

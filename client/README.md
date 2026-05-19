@@ -57,7 +57,7 @@ React frontend for ShadePark: map UI, parking polygon drawing, time range select
 
 ## Main behaviour
 
-- **App** — Renders `MapView` and pings `GET /health` on load (e.g. to wake a hosted backend).
+- **App** — Renders `MapView` and pings `GET /ping` on load (e.g. to wake a hosted backend).
 - **Map** — MapLibre with ESRI World Imagery; initial center from browser geolocation or fallback coordinates; zoom 18.
 - **Current location** — Button triggers geolocation, flies map to user location, and places a marker.
 - **Select Parking Area** — Enters drawing mode (zoom &gt; 17 required). User adds points by clicking; preview line to cursor; click near first point to close polygon. Cancel / Undo last point / Done.

@@ -20,7 +20,7 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(express.json());
 
-app.get("/health", async (req, res) => {
+app.get("/ping", async (req, res) => {
   const pool = require('./config/db.js')
   try {
     await pool.query("SELECT 1");
