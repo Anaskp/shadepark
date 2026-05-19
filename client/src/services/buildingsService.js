@@ -7,12 +7,13 @@ const getBackendUri = () =>
   import.meta.env.VITE_BACKEND_URI || "http://localhost:5001";
 
 /**
- * Call health endpoint to wake backend from cold start (e.g. Render).
+ * Wake backend from cold start (e.g. Render). Uses /ping — /health is often
+ * blocked by Brave, Ulaa, and other built-in blockers.
  * Fire-and-forget; no need to await or handle errors.
  */
 export const pingHealth = () => {
   const backendUri = getBackendUri();
-  axios.get(`${backendUri}/health`).catch(() => {});
+  axios.get(`${backendUri}/ping`).catch(() => {});
 };
 
 /**
