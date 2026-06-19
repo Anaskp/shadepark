@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useMobile } from "../hooks/useMobile";
 import { getDefaultTimeRange } from "../utils/timeUtils";
 
-const TimeSelectionSheet = ({ isOpen, onConfirm, onCancel }) => {
+const TimeSelectionSheet = ({ isOpen, onConfirm, onCancel, initialTimeRange = null }) => {
   const isMobile = useMobile();
   const [fromTime, setFromTime] = useState("");
   const [toTime, setToTime] = useState("");
@@ -13,15 +13,20 @@ const TimeSelectionSheet = ({ isOpen, onConfirm, onCancel }) => {
 
   useEffect(() => {
     if (isOpen && !hasInitialized.current) {
-      const { fromTime: defaultFromTime, toTime: defaultToTime } = getDefaultTimeRange();
-      setFromTime(defaultFromTime);
-      setToTime(defaultToTime);
+      if (initialTimeRange?.fromTime && initialTimeRange?.toTime) {
+        setFromTime(initialTimeRange.fromTime);
+        setToTime(initialTimeRange.toTime);
+      } else {
+        const { fromTime: defaultFromTime, toTime: defaultToTime } = getDefaultTimeRange();
+        setFromTime(defaultFromTime);
+        setToTime(defaultToTime);
+      }
       hasInitialized.current = true;
     }
     if (!isOpen) {
       hasInitialized.current = false;
     }
-  }, [isOpen]);
+  }, [isOpen, initialTimeRange]);
 
   const handleSubmit = () => {
     onConfirm({ fromTime, toTime });

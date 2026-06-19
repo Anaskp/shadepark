@@ -6,6 +6,7 @@ import DrawingNavigationBar from "./DrawingNavigationBar";
 import TimeSelectionSheet from "./TimeSelectionSheet";
 import CurrentLocationButton from "../atoms/CurrentLocationButton";
 import SelectParkingAreaButton from "../atoms/SelectParkingAreaButton";
+import ChangeTimeRangeButton from "../atoms/ChangeTimeRangeButton";
 import DrawingHintButton from "../atoms/DrawingHintButton";
 import ParkingLegend from "./ParkingLegend";
 import { useMap } from "../hooks/useMap";
@@ -27,23 +28,20 @@ const MapView = () => {
     handleCancel, 
     handleDone, 
     handleRemoveLastPoint,
-    handleBackToDrawing,
     isPolygonClosed, 
     polygonPoints, 
     isLoading,
     showTimeSelection,
-    setShowTimeSelection,
-    pendingPolygon,
-    runShadeAnalysis,
+    confirmTimeRange,
     hasParkingAnalysis,
+    handleChangeTimeRange,
+    handleTimeSelectionCancel,
+    timeSelectionMode,
+    lastTimeRange,
   } = useParkingSelection(mapRef);
 
-  const handleTimeConfirm = ({ fromTime, toTime }) => {
-    setShowTimeSelection(false);
-    
-    if (pendingPolygon) {
-      runShadeAnalysis(pendingPolygon, { fromTime, toTime }, setModal);
-    }
+  const handleTimeConfirm = (timeRange) => {
+    confirmTimeRange(timeRange, setModal);
   };
 
   return (
@@ -71,10 +69,22 @@ const MapView = () => {
           {!isLoading && <DrawingHintButton />}
         </>
       )}
-      {!isSetParking && (
+      {!isSetParking && !isLoading && (
         <>
-          <CurrentLocationButton handleGetCurrentLocation={() => handleGetCurrentLocation(setModal)} isLocating={isLocating} />
-          <SelectParkingAreaButton handleSetParking={() => handleSetParking(setModal)} />
+          <CurrentLocationButton
+            handleGetCurrentLocation={() => handleGetCurrentLocation(setModal)}
+            isLocating={isLocating}
+          />
+          {hasParkingAnalysis ? (
+            <div className="absolute bottom-16 right-4 z-10 flex flex-row flex-nowrap items-center gap-2">
+              <ChangeTimeRangeButton onClick={handleChangeTimeRange} compact />
+              <SelectParkingAreaButton handleSetParking={() => handleSetParking(setModal)} compact />
+            </div>
+          ) : (
+            <div className="absolute bottom-16 right-4 z-10">
+              <SelectParkingAreaButton handleSetParking={() => handleSetParking(setModal)} />
+            </div>
+          )}
         </>
       )}
       <ParkingLegend visible={hasParkingAnalysis} />
@@ -82,7 +92,8 @@ const MapView = () => {
       <TimeSelectionSheet
         isOpen={showTimeSelection}
         onConfirm={handleTimeConfirm}
-        onCancel={handleBackToDrawing}
+        onCancel={handleTimeSelectionCancel}
+        initialTimeRange={timeSelectionMode === "retime" ? lastTimeRange : null}
       />
 
       {isLoading && (
