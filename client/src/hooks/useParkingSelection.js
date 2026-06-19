@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { enableMapInteractions, disableMapInteractions } from "../utils/mapInteractions";
-import { removePolygonLayers, displayBuildingsOnMap, updatePolygonOnMap, updatePreviewLine, getDebugTimeFromUrl } from "../utils/mapLayers";
+import { removePolygonLayers, removeBuildingsLayers, displayBuildingsOnMap, updatePolygonOnMap, updatePreviewLine, getDebugTimeFromUrl } from "../utils/mapLayers";
 import { isPointNearPoint, createClosedPolygon, extractPointsFromPolygon, getCanonicalBuildingGeometry } from "../utils/polygonUtils";
 import { fetchBuildings } from "../services/buildingsService";
 
@@ -12,6 +12,10 @@ export const useParkingSelection = (mapRef) => {
   const [showTimeSelection, setShowTimeSelection] = useState(false);
   const [pendingPolygon, setPendingPolygon] = useState(null);
   const [hasParkingAnalysis, setHasParkingAnalysis] = useState(false);
+  const [analyzedPolygon, setAnalyzedPolygon] = useState(null);
+  const [cachedBuildings, setCachedBuildings] = useState(null);
+  const [lastTimeRange, setLastTimeRange] = useState(null);
+  const [timeSelectionMode, setTimeSelectionMode] = useState("draw");
   const clickHandlerRef = useRef(null);
   const mouseMoveHandlerRef = useRef(null);
 
@@ -34,6 +38,11 @@ export const useParkingSelection = (mapRef) => {
     setIsPolygonClosed(false);
     setIsSetParking(true);
     setHasParkingAnalysis(false);
+    setAnalyzedPolygon(null);
+    setCachedBuildings(null);
+    setLastTimeRange(null);
+    removeBuildingsLayers(map);
+    removePolygonLayers(map);
     disableMapInteractions(map);
   };
 
@@ -51,7 +60,11 @@ export const useParkingSelection = (mapRef) => {
     }
 
     removePolygonLayers(map);
+    removeBuildingsLayers(map);
     setHasParkingAnalysis(false);
+    setAnalyzedPolygon(null);
+    setCachedBuildings(null);
+    setLastTimeRange(null);
     setIsSetParking(false);
     setIsPolygonClosed(false);
     setPolygonPoints([]);
@@ -75,22 +88,35 @@ export const useParkingSelection = (mapRef) => {
     setIsSetParking(true);
   }, [pendingPolygon]);
 
-  const runShadeAnalysis = useCallback(async (parkingPolygon, timeRange, setModal) => {
+  const runShadeAnalysis = useCallback(async (parkingPolygon, timeRange, setModal, options = {}) => {
     const map = mapRef.current;
     if (!map) return;
 
+    const { cachedBuildings: buildingsFromCache } = options;
+    const useCachedBuildings = Array.isArray(buildingsFromCache);
+
+    setShowTimeSelection(false);
     setIsLoading(true);
 
     try {
-      const rawBuildings = await fetchBuildings(parkingPolygon, timeRange) ?? [];
-      const buildings = rawBuildings
-        .map((b) => {
-          const geometry = getCanonicalBuildingGeometry(b);
-          return geometry ? { id: b.id, height: b.height, geometry } : null;
-        })
-        .filter(Boolean);
+      let buildings;
+
+      if (useCachedBuildings) {
+        buildings = buildingsFromCache;
+      } else {
+        const rawBuildings = await fetchBuildings(parkingPolygon, timeRange) ?? [];
+        buildings = rawBuildings
+          .map((b) => {
+            const geometry = getCanonicalBuildingGeometry(b);
+            return geometry ? { id: b.id, height: b.height, geometry } : null;
+          })
+          .filter(Boolean);
+      }
 
       displayBuildingsOnMap(map, buildings, parkingPolygon, timeRange);
+      setAnalyzedPolygon(parkingPolygon);
+      setCachedBuildings(buildings);
+      setLastTimeRange(timeRange);
       setHasParkingAnalysis(true);
     } catch (error) {
       console.error("Error fetching buildings:", error);
@@ -108,8 +134,37 @@ export const useParkingSelection = (mapRef) => {
       setPolygonPoints([]);
       setShowTimeSelection(false);
       setPendingPolygon(null);
+      setTimeSelectionMode("draw");
     }
   }, []);
+
+  const confirmTimeRange = useCallback(({ fromTime, toTime }, setModal) => {
+    const timeRange = { fromTime, toTime };
+
+    if (timeSelectionMode === "retime" && analyzedPolygon && cachedBuildings) {
+      runShadeAnalysis(analyzedPolygon, timeRange, setModal, { cachedBuildings });
+      return;
+    }
+
+    if (pendingPolygon) {
+      runShadeAnalysis(pendingPolygon, timeRange, setModal);
+    }
+  }, [timeSelectionMode, analyzedPolygon, cachedBuildings, pendingPolygon, runShadeAnalysis]);
+
+  const handleChangeTimeRange = useCallback(() => {
+    if (!analyzedPolygon || !cachedBuildings) return;
+    setTimeSelectionMode("retime");
+    setShowTimeSelection(true);
+  }, [analyzedPolygon, cachedBuildings]);
+
+  const handleTimeSelectionCancel = useCallback(() => {
+    if (timeSelectionMode === "retime") {
+      setShowTimeSelection(false);
+      setTimeSelectionMode("draw");
+      return;
+    }
+    handleBackToDrawing();
+  }, [timeSelectionMode, handleBackToDrawing]);
 
   const handleDone = useCallback((setModal) => {
     const map = mapRef.current;
@@ -162,6 +217,7 @@ export const useParkingSelection = (mapRef) => {
     }
 
     setPendingPolygon(parkingPolygon);
+    setTimeSelectionMode("draw");
     setShowTimeSelection(true);
 
     return parkingPolygon;
@@ -266,6 +322,11 @@ export const useParkingSelection = (mapRef) => {
     pendingPolygon,
     runShadeAnalysis,
     hasParkingAnalysis,
+    handleChangeTimeRange,
+    handleTimeSelectionCancel,
+    confirmTimeRange,
+    timeSelectionMode,
+    lastTimeRange,
   };
 };
 
