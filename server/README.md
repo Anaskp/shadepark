@@ -107,15 +107,14 @@ Express API that returns buildings from a PostgreSQL/PostGIS database for a give
 
 - **Config:** Connection pool is created in `config/db.js` using `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`.
 - **Query (buildings):** Implemented in `models/buildingsModel.js`:
-  - Builds a geography from the request GeoJSON polygon.
-  - Buffers it by 10 m (`ST_Buffer(..., 10)`).
-  - Selects rows where `geom::geography` intersects that buffer (`ST_Intersects`).
+  - Builds a 10 m buffer from the request GeoJSON polygon (`ST_Buffer` on geography, then cast to geometry).
+  - Filters with `geom && area` (bounding-box overlap — uses the GIST index) and `ST_Intersects(geom, area)`.
   - Returns `id`, `building_height`, and `ST_AsGeoJSON(geom) AS geometry`.
   - Limit 500 rows.
 - **Table:** Expects a PostGIS table `buildings` with at least:
   - `id` (or equivalent primary key)
   - `building_height` (numeric)
   - `geom` (geometry, e.g. MULTIPOLYGON)
-- **Spatial index:** A GIST index on `geom` is strongly recommended for performance (see root README).
+- **Spatial index:** A GIST index on `geom` is required for acceptable performance at scale. The query uses `geom && area` so Postgres can use that index; see root README.
 
 The server does not run any shadow or sun calculations; it only returns building geometries and heights. All shade logic lives in the client.

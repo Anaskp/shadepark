@@ -23,6 +23,7 @@ shadepark/
 4. **Buildings** — Client sends the parking polygon (and time range) to the backend. The server queries PostgreSQL/PostGIS for buildings whose geometry intersects a 10 m buffer of the polygon (limit 500).
 5. **Shade analysis** — Client uses [SunCalc](https://github.com/mourner/suncalc) and building heights to project shadows at 15-minute intervals over the time range. It builds a “swept” area (building + shadow + sides) per building per timestamp, unions them, and scores a grid of cells over the parking polygon by the fraction of time each cell spends in shade.
 6. **Visualization** — The map shows a colour gradient over the parking area: red = more sun, green = more shade. An optional legend explains the score (% time in shade).
+7. **Change time** — After analysis, user can tap “Change Time” to pick a new time window for the same parking polygon. Buildings are reused from memory (no second API call); only shade is recomputed.
 
 The time range is used only on the client for shadow and score computation; the server returns buildings by spatial intersection only.
 
@@ -113,10 +114,12 @@ The server reads `id`, `building_height`, and `ST_AsGeoJSON(geom)` (see `server/
 Create a GIST index on the geometry column for fast spatial queries:
 
 ```sql
-CREATE INDEX buildings_geom_idx
+CREATE INDEX IF NOT EXISTS buildings_geom_idx
 ON buildings
 USING GIST (geom);
 ```
+
+The API query must filter on `geom` (geometry) using a bounding-box overlap (`&&`) before `ST_Intersects` — casting `geom::geography` in the `WHERE` clause prevents Postgres from using this index. See `server/models/buildingsModel.js`.
 
 ### Server configuration
 
@@ -132,7 +135,7 @@ See [server/README.md](server/README.md) for running the backend and [client/REA
 
 - **Single region** — Only Kozhikode buildings are in the current dataset.
 - **Single day** — Shade is computed for one day (today) over the selected time window; no multi-day or date picker.
-- **No persistence** — Drawn polygons and analysis results are not saved; refresh clears state.
+- **No persistence** — Drawn polygons and analysis results are not saved to the database; refresh clears state. The client keeps buildings in memory for “Change Time” within the same session.
 - **Building geometry** — Expects building footprints and heights; no roof form or trees.
 
 ## Future improvements
