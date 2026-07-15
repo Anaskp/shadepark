@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Analytics } from "@vercel/analytics/react";
 import MapView from "./molecules/MapView";
 import { pingHealth } from "./services/buildingsService";
 
@@ -9,7 +10,10 @@ const App = () => {
   }, []);
 
   return (
-    <MapView />
+    <>
+      <MapView />
+      <Analytics />
+    </>
   );
 };
 
