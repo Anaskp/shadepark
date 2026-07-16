@@ -44,4 +44,3 @@ const DrawingNavigationBar = ({ onCancel, onDone, onUndo, isPolygonClosed, point
 };
 
 export default DrawingNavigationBar;
-
